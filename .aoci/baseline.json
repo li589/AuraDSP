@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-21T02:23:05Z",
-  "updated_at": "2027-01-01T09:57:27Z",
+  "updated_at": "2027-01-01T10:14:19Z",
   "files": {
     ".ai/README.md": {
       "role": "index",
@@ -395,15 +395,15 @@
     },
     "README.md": {
       "role": "index",
-      "sha256": "da4f4aac3f432cc6ee3d5bb801dfbbe16f1ed78b663b6f952b303f861171a007",
-      "size": 26250,
-      "normalized_sha256": "2e6208f4d652ea4dfb304fd20e58d0cd28dcae4624b9af4176313799bcadcc9e"
+      "sha256": "08cd7250d0f448f854051c741b84a57de9cf9a353b6031ee574f3ef739031101",
+      "size": 26045,
+      "normalized_sha256": "08cd7250d0f448f854051c741b84a57de9cf9a353b6031ee574f3ef739031101"
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "0f245502b9bf8f07ff57e4ac78f253c22b9c629b1f4855bfa23cdbfb1edba672",
-      "size": 1297631,
-      "normalized_sha256": "0f245502b9bf8f07ff57e4ac78f253c22b9c629b1f4855bfa23cdbfb1edba672"
+      "sha256": "ed73eb80f528cdbbd4eda335782cf597adb629052c2f996e00d98e1a40e2df69",
+      "size": 1298110,
+      "normalized_sha256": "ed73eb80f528cdbbd4eda335782cf597adb629052c2f996e00d98e1a40e2df69"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -7964,9 +7964,9 @@
     },
     "docs/00-总览/产品架构总览.md": {
       "role": "index",
-      "sha256": "640b63d3932d9cb641ea5019543e38c82e55c010af4576b70eeab783a5061b80",
-      "size": 13068,
-      "normalized_sha256": "10883cab5df707a74b90022ad429c72ad05b67afd4eb1571b38b19a342cc77de"
+      "sha256": "c647a5b6d077eca3b99f15a0ad4d9abb03da61f3a1a67d7d00524238900960c1",
+      "size": 13322,
+      "normalized_sha256": "bef87082d72c31b55b7c9d5809d03741c29d49d2e96b1fb72ec7d45e2cde2e1a"
     },
     "docs/00-总览/审查与回顾文档规范-2027-01-01.md": {
       "role": "index",
@@ -7994,27 +7994,15 @@
     },
     "docs/00-总览/项目架构与开发规范.md": {
       "role": "index",
-      "sha256": "0932b1fe98dc6328e0ffbb7e6f5f6973c37b22bc0606b7817c0532995517aa55",
-      "size": 54455,
-      "normalized_sha256": "0932b1fe98dc6328e0ffbb7e6f5f6973c37b22bc0606b7817c0532995517aa55"
+      "sha256": "5d74f98042518a3123643335403580f61f005bc624a95d6d849176aa5dad74c8",
+      "size": 55027,
+      "normalized_sha256": "5d74f98042518a3123643335403580f61f005bc624a95d6d849176aa5dad74c8"
     },
     "docs/10-架构/2026-11-30-auradsp-official-site-redesign.md": {
       "role": "index",
       "sha256": "be470de70b3ad8353fb3a975e998f1553a56cb344f56f1fff27a63489c64b2bc",
       "size": 51390,
       "normalized_sha256": "be470de70b3ad8353fb3a975e998f1553a56cb344f56f1fff27a63489c64b2bc"
-    },
-    "docs/10-架构/APO参数数值槽稳定化方案-2026-12-21.md": {
-      "role": "index",
-      "sha256": "6a8900adbf3a64c7bd97fab4e68ac07be04b08f2faaec8c17d7404851f925089",
-      "size": 16695,
-      "normalized_sha256": "6a8900adbf3a64c7bd97fab4e68ac07be04b08f2faaec8c17d7404851f925089"
-    },
-    "docs/10-架构/APO插件托管与安装借鉴及文件类中转计划书-2026-11-10.md": {
-      "role": "index",
-      "sha256": "0f1957c6bb631192393685f435ff285828f6aee1340b04c04736d5da35f43595",
-      "size": 34830,
-      "normalized_sha256": "4adb8fd2270c9c70437fb5157942dbc59657fa9b8c9db680d7238f851735c074"
     },
     "docs/10-架构/APP-插件与信号图扩展规划.md": {
       "role": "index",
@@ -8028,35 +8016,17 @@
       "size": 16867,
       "normalized_sha256": "f59008bb0423e3edf96d7136fcade554a105336e2f9bd3171d92f58bdd685fbd"
     },
-    "docs/10-架构/APP-目录重组与平台适配层方案-2026-11-01.md": {
-      "role": "index",
-      "sha256": "3c1c90be5af51e961bf7a3e82711fdd98c68c72276c3927ca01dc7803e5ea3cf",
-      "size": 20336,
-      "normalized_sha256": "d24e057458389104a6467eefbf0cc2f03e5fca6b0be452987346f72b53dc1078"
-    },
     "docs/10-架构/Android开发路线与目录重组及首批跨平台兼容方案-2026-12-02.md": {
       "role": "index",
-      "sha256": "d9e576e0337ef78c6a57ea55205385759a2c53479e9743b6843596703b2a1660",
-      "size": 49791,
-      "normalized_sha256": "d9e576e0337ef78c6a57ea55205385759a2c53479e9743b6843596703b2a1660"
+      "sha256": "87340d3aff8dc79f38352976e07b0914b28beed0950f6805f3e5fbd1e01804a8",
+      "size": 49814,
+      "normalized_sha256": "87340d3aff8dc79f38352976e07b0914b28beed0950f6805f3e5fbd1e01804a8"
     },
     "docs/10-架构/AuraDSP_UI设计规范与交互标准手册.md": {
       "role": "index",
       "sha256": "ada9664359cd6eea8276228a5d433cf3a899ea35a950f68ea82c3f37d56b55ad",
       "size": 14407,
       "normalized_sha256": "ada9664359cd6eea8276228a5d433cf3a899ea35a950f68ea82c3f37d56b55ad"
-    },
-    "docs/10-架构/EEL多声道脚本级实施方案-2026-11-09.md": {
-      "role": "index",
-      "sha256": "2b548ebe3857966fff8d83626f214dd5e7c0570f7752f3757b412c7e972cc35b",
-      "size": 15370,
-      "normalized_sha256": "f6ccb943a50b01b84b6004c1f5dd0c6aa5b70ee7c0046062bd8f98b525030532"
-    },
-    "docs/10-架构/EqualizerAPO导入健壮性与多声道转换方案-2026-12-21.md": {
-      "role": "index",
-      "sha256": "a7b55708fe413e05ab6630bd9be5f6f3e9681b9ff59a3725c7725e62a7d0a115",
-      "size": 23303,
-      "normalized_sha256": "a7b55708fe413e05ab6630bd9be5f6f3e9681b9ff59a3725c7725e62a7d0a115"
     },
     "docs/10-架构/HRIR用户导入格式-2026-12-17.md": {
       "role": "index",
@@ -8070,29 +8040,11 @@
       "size": 22782,
       "normalized_sha256": "fc641a1ccbe77333357f1cdf10d4cc033b5f101627cd2f2f66f0c82f70556160"
     },
-    "docs/10-架构/Linux二期大项评估-2026-11-02.md": {
-      "role": "index",
-      "sha256": "e5a75c9718677c7c6e7b3c2a51c10b2729f76751d3aede66c8422755a1886a1e",
-      "size": 16847,
-      "normalized_sha256": "621c6938b78a63388249686b6e5ae5a1514b4b2d389199a9d4f9039d6784653e"
-    },
-    "docs/10-架构/Linux插件宿主实施方案-2026-11-02.md": {
-      "role": "index",
-      "sha256": "a45b9f889be5f49f4b6a095c514de38f622ca2058902fd50a62772a3d623f5f1",
-      "size": 18728,
-      "normalized_sha256": "0b8a674ce738c313508e7cf4da3580be31101f1712cfbd011b79d4d56f691285"
-    },
     "docs/10-架构/Linux编辑器GUI评估-2026-11-04.md": {
       "role": "index",
       "sha256": "74824f1636b3353dbcc73101b342310c984e21f9607e493d9745ed05b7c40a42",
       "size": 11135,
       "normalized_sha256": "cfad1e05a83d47be69023cef745255c37af83576be74c0873533d50b7ba4d90a"
-    },
-    "docs/10-架构/Linux适配方案-2026-11-01.md": {
-      "role": "index",
-      "sha256": "7eeb32db34ff61d5197a2aae3056ceff10a779c2fc4946eb37a84a8a79ecfc02",
-      "size": 76269,
-      "normalized_sha256": "5936d961627bea8370114c5a4ec9b6abe60f11bceee66ce8d16153840b7bbcec"
     },
     "docs/10-架构/M0-Android音频政策专项调研.md": {
       "role": "index",
@@ -8105,12 +8057,6 @@
       "sha256": "e10d9c0ebb33ed0b5608594d233b79e1b90ccd2b009edef0f592193fc3669b19",
       "size": 25781,
       "normalized_sha256": "e10d9c0ebb33ed0b5608594d233b79e1b90ccd2b009edef0f592193fc3669b19"
-    },
-    "docs/10-架构/SystemAPO引擎嵌入设计-2026-11-10.md": {
-      "role": "index",
-      "sha256": "f4f68026484b09afc6c81d303ca7a0bb65f46c2a284689337bc4fdf893a49c38",
-      "size": 13016,
-      "normalized_sha256": "4d088c49294c20b6e2a9c42027be40a9b9f679f9001243531bf43c8f8de49a6e"
     },
     "docs/10-架构/UI-六页架构与M3.5重排序方案.md": {
       "role": "index",
@@ -8129,18 +8075,6 @@
       "sha256": "4a6df254761684375ca1a87220f714d549d9925a328de680b95ef9c98043ff1c",
       "size": 25837,
       "normalized_sha256": "f11c7ae1448700f00d98a13c8b1835f8ce18e5a7fd5e587925464a8478a45de1"
-    },
-    "docs/10-架构/VAIO白噪声专项计划书-2026-11-12.md": {
-      "role": "index",
-      "sha256": "beec94f8a4a89ddecef09c40418eee4cc2ca46df512ed0cdb52fb3751dcb4e80",
-      "size": 6514,
-      "normalized_sha256": "b879881a3a88ef9a54ae0c1b647d5fa8e70754288bc7d50abcc7155b01e2d321"
-    },
-    "docs/10-架构/VAIO驱动格式升级一期计划书-2026-11-12.md": {
-      "role": "index",
-      "sha256": "d29ed27105567621807cf1c571e116d7bf0df4f9cb6571333375928a1eaf6108",
-      "size": 9607,
-      "normalized_sha256": "ca6a681e12dc5467713f1352e3f804ec75faccdeca51222ed758028eb5b67228"
     },
     "docs/10-架构/Windows通用底层音频驱动与四模式架构方案-2026-10-13.md": {
       "role": "index",
@@ -8207,12 +8141,6 @@
       "sha256": "2b1032fcc5f4c5f4092e9b905cd76ea73a5d2b84884c7757e10560ff3c85b1ef",
       "size": 9284,
       "normalized_sha256": "2b1032fcc5f4c5f4092e9b905cd76ea73a5d2b84884c7757e10560ff3c85b1ef"
-    },
-    "docs/10-架构/工具链升级立项-2026-11-20.md": {
-      "role": "index",
-      "sha256": "154f1f89bf1019bdc5a9b419e4e25676a3ada2213ce28d61831efa31e494718f",
-      "size": 7294,
-      "normalized_sha256": "243c5ea0b68d47f33e5c17a928b86f79ac95d99cde682e9d51f9e1f5209316f4"
     },
     "docs/10-架构/引擎尖端升级与UI全景适配实施方案-2026-10-18.md": {
       "role": "index",
@@ -8306,9 +8234,9 @@
     },
     "docs/10-架构/窄屏适配研究与立项-2026-11-20.md": {
       "role": "index",
-      "sha256": "6f736079868be466dfe5f81f06fd64ffc633a0ddba72777aca7b6faa31c95ba6",
-      "size": 30796,
-      "normalized_sha256": "d7d0287e0d50d70a0aaa9ef9a979a3b35fe397b128e401aed1913f664aef1e3f"
+      "sha256": "027f6c4a4fc9ffc0317489a5be29e0d3f7adabe5bbad8ff3a0e61eeeee982d47",
+      "size": 30529,
+      "normalized_sha256": "027f6c4a4fc9ffc0317489a5be29e0d3f7adabe5bbad8ff3a0e61eeeee982d47"
     },
     "docs/10-架构/第五十一轮立项计划-2026-11-18.md": {
       "role": "index",
@@ -8333,18 +8261,6 @@
       "sha256": "d269a76df63fa0428dfa888d51ba12c4e7aeb0ae103cca1f558be2c906971c49",
       "size": 30120,
       "normalized_sha256": "b05edf092ce7a1cd0f26dbb921580cfb2cfdfb9f9ca6a4a0cade0cd8c9ef2b1e"
-    },
-    "docs/20-执行/A5工具链升级准备-2026-12-11.md": {
-      "role": "index",
-      "sha256": "7023c3d4d22101d6dab73066a9884914b9d6132a9dfb8b40821856cd2bc7e67d",
-      "size": 20959,
-      "normalized_sha256": "7023c3d4d22101d6dab73066a9884914b9d6132a9dfb8b40821856cd2bc7e67d"
-    },
-    "docs/20-执行/A5工具链升级执行记录-2026-12-14.md": {
-      "role": "index",
-      "sha256": "d57ae36e76123637c37857c1a53426ef54e3ebbdaa82e70acdf491584035a690",
-      "size": 7757,
-      "normalized_sha256": "d57ae36e76123637c37857c1a53426ef54e3ebbdaa82e70acdf491584035a690"
     },
     "docs/20-执行/AND-17-重放失败降级状态-2026-12-29.md": {
       "role": "index",
@@ -9584,9 +9500,9 @@
     },
     "docs/30-审查/未决问题登记-2026-11-13.md": {
       "role": "index",
-      "sha256": "bc72233dea5166a2725fa2eb3a93f61162338acd6129da43f093680aa104a38a",
-      "size": 101849,
-      "normalized_sha256": "bc72233dea5166a2725fa2eb3a93f61162338acd6129da43f093680aa104a38a"
+      "sha256": "ec065b5f0239dcf74ff8f252fb213c098574cec4a3077fcbd7bd86d95deee9da",
+      "size": 102473,
+      "normalized_sha256": "ec065b5f0239dcf74ff8f252fb213c098574cec4a3077fcbd7bd86d95deee9da"
     },
     "docs/30-审查/泵isolate同步阻塞残余-Phase1复核-2026-12-25.md": {
       "role": "index",
@@ -10220,15 +10136,15 @@
     },
     "docs/40-回顾/待处理列表-2026-12-27.md": {
       "role": "index",
-      "sha256": "dfaef3725fe3695984841ada7b07d21c38fcaa3e0aaadeb9357152163d26ce89",
-      "size": 65826,
-      "normalized_sha256": "0c283b9b2362cce12d252aab30f963ea3de3b007c18c02b904502dc8097f6e4e"
+      "sha256": "383051963313ceff73a46c87724230d6eaa7e27800d19be2e7e9058e7d82417a",
+      "size": 66683,
+      "normalized_sha256": "6eb8dca9865686819da4af99c8fbe00e7ca77c4ee950ce61cf0d2a6339f93101"
     },
     "docs/40-回顾/未完任务回顾记录-2026-12-13.md": {
       "role": "index",
-      "sha256": "3feec4b1f06435d9782c9174e480fc5bc89ec8f2430225f4280512ee1d4763ec",
-      "size": 22349,
-      "normalized_sha256": "3feec4b1f06435d9782c9174e480fc5bc89ec8f2430225f4280512ee1d4763ec"
+      "sha256": "41e8850d722b31983ca7746a0615c1cd0286e0bfa3e0b27fbd336a4bc71fb1de",
+      "size": 22359,
+      "normalized_sha256": "41e8850d722b31983ca7746a0615c1cd0286e0bfa3e0b27fbd336a4bc71fb1de"
     },
     "docs/40-回顾/未完问题盘点与闭合报告-2026-12-09.md": {
       "role": "index",
@@ -10254,11 +10170,29 @@
       "size": 8445,
       "normalized_sha256": "0c8e82c4ea79406e9228b18fd1097f20ea96248d5bc76d237028827a4624d246"
     },
+    "docs/90-归档/10-架构/APO参数数值槽稳定化方案-2026-12-21.md": {
+      "role": "index",
+      "sha256": "6a8900adbf3a64c7bd97fab4e68ac07be04b08f2faaec8c17d7404851f925089",
+      "size": 16695,
+      "normalized_sha256": "6a8900adbf3a64c7bd97fab4e68ac07be04b08f2faaec8c17d7404851f925089"
+    },
     "docs/90-归档/10-架构/APO多端点立项计划-2026-11-16.md": {
       "role": "index",
       "sha256": "6990e3ab4875fa3ffa5cfa2a605643d715233f74695997f4dc658ce095be835f",
       "size": 18646,
       "normalized_sha256": "9953e88432555d258fcc13d2b438c0d8b9a9a336d5e31be591291107b7fde7fd"
+    },
+    "docs/90-归档/10-架构/APO插件托管与安装借鉴及文件类中转计划书-2026-11-10.md": {
+      "role": "index",
+      "sha256": "0f1957c6bb631192393685f435ff285828f6aee1340b04c04736d5da35f43595",
+      "size": 34830,
+      "normalized_sha256": "4adb8fd2270c9c70437fb5157942dbc59657fa9b8c9db680d7238f851735c074"
+    },
+    "docs/90-归档/10-架构/APP-目录重组与平台适配层方案-2026-11-01.md": {
+      "role": "index",
+      "sha256": "3c1c90be5af51e961bf7a3e82711fdd98c68c72276c3927ca01dc7803e5ea3cf",
+      "size": 20336,
+      "normalized_sha256": "d24e057458389104a6467eefbf0cc2f03e5fca6b0be452987346f72b53dc1078"
     },
     "docs/90-归档/10-架构/APP1-20修法二-EEL编译移出音频isolate-立项-2026-12-14.md": {
       "role": "index",
@@ -10272,11 +10206,65 @@
       "size": 12196,
       "normalized_sha256": "caf8b98a86f72aa824cedfcdd0736088e2f73039ddc8fcf7540bb0d184c4d339"
     },
+    "docs/90-归档/10-架构/EEL多声道脚本级实施方案-2026-11-09.md": {
+      "role": "index",
+      "sha256": "2b548ebe3857966fff8d83626f214dd5e7c0570f7752f3757b412c7e972cc35b",
+      "size": 15370,
+      "normalized_sha256": "f6ccb943a50b01b84b6004c1f5dd0c6aa5b70ee7c0046062bd8f98b525030532"
+    },
+    "docs/90-归档/10-架构/EqualizerAPO导入健壮性与多声道转换方案-2026-12-21.md": {
+      "role": "index",
+      "sha256": "a7b55708fe413e05ab6630bd9be5f6f3e9681b9ff59a3725c7725e62a7d0a115",
+      "size": 23303,
+      "normalized_sha256": "a7b55708fe413e05ab6630bd9be5f6f3e9681b9ff59a3725c7725e62a7d0a115"
+    },
+    "docs/90-归档/10-架构/Linux二期大项评估-2026-11-02.md": {
+      "role": "index",
+      "sha256": "e5a75c9718677c7c6e7b3c2a51c10b2729f76751d3aede66c8422755a1886a1e",
+      "size": 16847,
+      "normalized_sha256": "621c6938b78a63388249686b6e5ae5a1514b4b2d389199a9d4f9039d6784653e"
+    },
+    "docs/90-归档/10-架构/Linux插件宿主实施方案-2026-11-02.md": {
+      "role": "index",
+      "sha256": "49d7ce2059ef9ca63a31aebfa65d6d424cad47927d64bfa8a7595f2ca21f6529",
+      "size": 18459,
+      "normalized_sha256": "49d7ce2059ef9ca63a31aebfa65d6d424cad47927d64bfa8a7595f2ca21f6529"
+    },
+    "docs/90-归档/10-架构/Linux适配方案-2026-11-01.md": {
+      "role": "index",
+      "sha256": "b64d1912720f6c3f524290b5e9a46774d1fb95b2d76ede0e28932457c432e7cd",
+      "size": 75613,
+      "normalized_sha256": "b64d1912720f6c3f524290b5e9a46774d1fb95b2d76ede0e28932457c432e7cd"
+    },
+    "docs/90-归档/10-架构/SystemAPO引擎嵌入设计-2026-11-10.md": {
+      "role": "index",
+      "sha256": "f4f68026484b09afc6c81d303ca7a0bb65f46c2a284689337bc4fdf893a49c38",
+      "size": 13016,
+      "normalized_sha256": "4d088c49294c20b6e2a9c42027be40a9b9f679f9001243531bf43c8f8de49a6e"
+    },
+    "docs/90-归档/10-架构/VAIO白噪声专项计划书-2026-11-12.md": {
+      "role": "index",
+      "sha256": "beec94f8a4a89ddecef09c40418eee4cc2ca46df512ed0cdb52fb3751dcb4e80",
+      "size": 6514,
+      "normalized_sha256": "b879881a3a88ef9a54ae0c1b647d5fa8e70754288bc7d50abcc7155b01e2d321"
+    },
+    "docs/90-归档/10-架构/VAIO驱动格式升级一期计划书-2026-11-12.md": {
+      "role": "index",
+      "sha256": "d29ed27105567621807cf1c571e116d7bf0df4f9cb6571333375928a1eaf6108",
+      "size": 9607,
+      "normalized_sha256": "ca6a681e12dc5467713f1352e3f804ec75faccdeca51222ed758028eb5b67228"
+    },
     "docs/90-归档/10-架构/可视化页面全景重构与多引擎渲染设计方案.md": {
       "role": "index",
       "sha256": "fe34170c679825484e5b7b06a87a5acb77aefedb3c970cca630cb68106a0b9c8",
       "size": 20119,
       "normalized_sha256": "76a40f9af3a3552055bafb595b8fda19480bbe8ce57288a8f5201f95f91eae89"
+    },
+    "docs/90-归档/10-架构/工具链升级立项-2026-11-20.md": {
+      "role": "index",
+      "sha256": "154f1f89bf1019bdc5a9b419e4e25676a3ada2213ce28d61831efa31e494718f",
+      "size": 7294,
+      "normalized_sha256": "243c5ea0b68d47f33e5c17a928b86f79ac95d99cde682e9d51f9e1f5209316f4"
     },
     "docs/90-归档/10-架构/插件系统架构调整与目录迁移实施方案-2026-10-20.md": {
       "role": "index",
@@ -10370,9 +10358,21 @@
     },
     "docs/90-归档/20-执行/32位VST3与CLAP插件支持实施计划-2026-11-02.md": {
       "role": "index",
-      "sha256": "c308fb633140c3bd6c2c0e84ce80cbc366de1bc7e5f30810ebc5b57283d1929d",
-      "size": 14194,
-      "normalized_sha256": "a0501b31765fc8fdbc02bad9ee9436fd0ab9b80ed0b5ecfa150ef244f1bc256f"
+      "sha256": "d00c4f2c5f07ffa3f4aa004c075932fa0d2dc8cf203a1256364b68a57490f4c0",
+      "size": 14038,
+      "normalized_sha256": "d00c4f2c5f07ffa3f4aa004c075932fa0d2dc8cf203a1256364b68a57490f4c0"
+    },
+    "docs/90-归档/20-执行/A5工具链升级准备-2026-12-11.md": {
+      "role": "index",
+      "sha256": "7023c3d4d22101d6dab73066a9884914b9d6132a9dfb8b40821856cd2bc7e67d",
+      "size": 20959,
+      "normalized_sha256": "7023c3d4d22101d6dab73066a9884914b9d6132a9dfb8b40821856cd2bc7e67d"
+    },
+    "docs/90-归档/20-执行/A5工具链升级执行记录-2026-12-14.md": {
+      "role": "index",
+      "sha256": "d57ae36e76123637c37857c1a53426ef54e3ebbdaa82e70acdf491584035a690",
+      "size": 7757,
+      "normalized_sha256": "d57ae36e76123637c37857c1a53426ef54e3ebbdaa82e70acdf491584035a690"
     },
     "docs/90-归档/20-执行/APO中转同步读移出音频isolate-立项-2026-12-25.md": {
       "role": "index",
@@ -10580,15 +10580,15 @@
     },
     "docs/90-归档/归档清单.md": {
       "role": "index",
-      "sha256": "3d47608d0483a7cad35760e73e606b178718e94bc09e81c60e05f32531f42e75",
-      "size": 7217,
-      "normalized_sha256": "3d47608d0483a7cad35760e73e606b178718e94bc09e81c60e05f32531f42e75"
+      "sha256": "4ee426b186e5ab692e3b172780dbfb03ec36944d1887239518818dd626d40f91",
+      "size": 9299,
+      "normalized_sha256": "4ee426b186e5ab692e3b172780dbfb03ec36944d1887239518818dd626d40f91"
     },
     "docs/README.md": {
       "role": "index",
-      "sha256": "55bc84f4de25eae1c29c3ddde4e67e2015dce00c6f8ca5001192e0e26b04c215",
-      "size": 101486,
-      "normalized_sha256": "55bc84f4de25eae1c29c3ddde4e67e2015dce00c6f8ca5001192e0e26b04c215"
+      "sha256": "71d79f60986d484fa3e6c0d954939bde1f7f535e7bf38a358764e82323e288f8",
+      "size": 101616,
+      "normalized_sha256": "71d79f60986d484fa3e6c0d954939bde1f7f535e7bf38a358764e82323e288f8"
     },
     "docs/adr/ADR-001-windows-v1-process-level.md": {
       "role": "index",
@@ -10652,9 +10652,9 @@
     },
     "docs/adr/ADR-012-linux-platform-rulings-and-branch-policy.md": {
       "role": "index",
-      "sha256": "bc1ddbc83da80f92bf7cfd0346d57c2f2b719616f06dffe2f48e025a907d5811",
-      "size": 14861,
-      "normalized_sha256": "bc1ddbc83da80f92bf7cfd0346d57c2f2b719616f06dffe2f48e025a907d5811"
+      "sha256": "08fa85feb043890dafba0aab9ca67940bd7adb9fc3fa84b95ff89b2d5c0c6fca",
+      "size": 14881,
+      "normalized_sha256": "08fa85feb043890dafba0aab9ca67940bd7adb9fc3fa84b95ff89b2d5c0c6fca"
     },
     "docs/adr/ADR-013-vst2-support-and-clean-room-header.md": {
       "role": "index",
@@ -10676,9 +10676,9 @@
     },
     "docs/adr/ADR-016-equalizerapo-import-policy-and-multichannel.md": {
       "role": "index",
-      "sha256": "854d96cdbb0fc6c0488e4148e49f987ecd15a2468781c55cba96711e94d93493",
-      "size": 3644,
-      "normalized_sha256": "854d96cdbb0fc6c0488e4148e49f987ecd15a2468781c55cba96711e94d93493"
+      "sha256": "1255ebf3da8e3ef523cbd55fea4e40c5b58d7cfb4ef5de192a2718754adcb772",
+      "size": 3654,
+      "normalized_sha256": "1255ebf3da8e3ef523cbd55fea4e40c5b58d7cfb4ef5de192a2718754adcb772"
     },
     "docs/forensics/2026-10-08_Ace6T_A16/01_identity_and_hal.txt": {
       "role": "index",
@@ -13848,9 +13848,9 @@
     },
     "promo-site/DESIGN.md": {
       "role": "index",
-      "sha256": "3db8a10435b1862fe0984250ed54129361086069d56f55ac929b2039320b8218",
-      "size": 20250,
-      "normalized_sha256": "8cf04e712441fa2a952d506b4ab5d4262973fce352e84c1df7c1145b587d43a0"
+      "sha256": "528c4e94e9577b86a6b422defab8140adbf06fdcf20b8475e4b95f18266ca827",
+      "size": 21254,
+      "normalized_sha256": "e5947dd0a96e5047ef7b9b7d33dc2d5add9a1fceb1dd15ee33917f31329bc2e7"
     },
     "promo-site/assets/css/base.css": {
       "role": "index",
@@ -13990,9 +13990,9 @@
     },
     "promo-site/assets/js/docs-extra.js": {
       "role": "index",
-      "sha256": "fa1c6b6c13e3f5033fa6faff6b7d77af7b0770d41c5ca2f1e461161ca89ef230",
-      "size": 60073,
-      "normalized_sha256": "fa1c6b6c13e3f5033fa6faff6b7d77af7b0770d41c5ca2f1e461161ca89ef230"
+      "sha256": "2bfbfd0d2b6205fca1bd70533798a8c2df8e94f8139e0a63152a95b3379f7bcf",
+      "size": 60106,
+      "normalized_sha256": "2bfbfd0d2b6205fca1bd70533798a8c2df8e94f8139e0a63152a95b3379f7bcf"
     },
     "promo-site/assets/js/product.js": {
       "role": "index",
@@ -14044,9 +14044,9 @@
     },
     "promo-site/index.html": {
       "role": "index",
-      "sha256": "5ace350db1873af0501f21ce663bcd55559740458effbb9ec17d8158ded36088",
-      "size": 54699,
-      "normalized_sha256": "b2d166eea478c94794099122969ac11fed91aca79da852a9a5b7055793b711e1"
+      "sha256": "8b2ac14dfe47bbeeebcb188603e5026d83f02ce3de84d41ce98853fb53ee277c",
+      "size": 54848,
+      "normalized_sha256": "97ae0765965ada040538906f1cf5c8a6dd7e81d598934eb1d402a6e18aac0032"
     },
     "promo-site/promo-site-old.tar.gz": {
       "role": "index",
