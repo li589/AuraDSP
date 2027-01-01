@@ -275,6 +275,11 @@ void main() {
             name: 'Stereo Speakers',
             isRender: true,
             ch: 2),
+        AudioDeviceItem(
+            id: '{0.0.0.00000000}.{eeeeeee5-0000-0000-0000-000000000005}',
+            name: '扬声器 (AuraVAIO Virtual Audio Device)',
+            isRender: true,
+            ch: 2),
       ];
       model.setChannelsCountMode(1);
       model.setChannelsCount(8);

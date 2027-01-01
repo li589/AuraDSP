@@ -52,6 +52,13 @@ void main() {
     expect(find.text('附加'), findsOneWidget);
     expect(find.text('Shizuku'), findsOneWidget);
     expect(find.text('系统全局'), findsOneWidget);
+    // 第 9 轮 owner 裁定：附加第一（左上）、普通独占第二（右上）。
+    final attachAt = tester.getTopLeft(find.text('附加'));
+    final plainAt = tester.getTopLeft(find.text('普通独占'));
+    expect(attachAt.dy, closeTo(plainAt.dy, 0.5),
+        reason: '附加与普通独占应在同一行');
+    expect(attachAt.dx, lessThan(plainAt.dx),
+        reason: '附加必须排在普通独占之前');
     expect(find.text('利用通知或闹铃通道独占输出'), findsOneWidget);
     expect(find.text('抓全部应用并逐会话静音原声（免 Shizuku）'), findsOneWidget);
     // 不出现 Windows 专有 ID

@@ -2193,7 +2193,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get lpApoOutputTooLarge =>
-      '生成スクリプトがエンジンの 256 KB 上限を超えています。フィルターを減らすかプリセットを分割してください。';
+      '生成スクリプトがエンジンの 1 MB 上限を超えています。フィルターを減らすかプリセットを分割してください。';
 
   @override
   String get lpApoPreview => '生成された EEL2 コードプレビュー';
@@ -5550,4 +5550,14 @@ class AppLocalizationsJa extends AppLocalizations {
   String compBandLabel(Object n) {
     return 'バンド $n';
   }
+
+  @override
+  String get androidAppListGrant => 'アプリ一覧の権限を許可してアプリアイコンを表示';
+
+  @override
+  String get noticeAppListPermissionGranted => 'アプリ一覧の権限を許可しました。アプリアイコンを読み込みます';
+
+  @override
+  String get noticeAppListPermissionDenied =>
+      'アプリ一覧の権限が許可されていません。アプリアイコンは表示されません';
 }

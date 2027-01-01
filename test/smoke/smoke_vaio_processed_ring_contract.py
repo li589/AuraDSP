@@ -86,6 +86,21 @@ check("chmap_mask_remap" in brg.split("static void WriteProcessedRingBlock", 1)[
       "processed ring writes in capture endpoint Windows mask order")
 check("AUDCLNT_BUFFERFLAGS_SILENT" not in brg,
       "r64 main-path silence gate retired (2x2 S-B re-scope)")
+# --- 第 9 轮：非 7.1 系统配置切换（渲染环换几何）后的游标对齐 ---
+fmt_change = drv.split("AuraControlDevice_OnFormatChange", 1)[1].split(
+    "AuraControlDevice_SetCaptureFormat", 1)[0]
+check("shapeChanged" in fmt_change and
+      "pProcHeader->ReadOffset = pProcHeader->WriteOffset" in fmt_change and
+      "pProcHeader->TotalBytesRead = pProcHeader->TotalBytesWritten" in fmt_change,
+      "driver realigns processed-ring read cursor on render format change")
+check("g_bCaptureXformValid = FALSE" in fmt_change,
+      "driver resets capture converter state on render format change")
+shape = pump.split("if (frameShapeChanged)", 1)[1].split("if (snapRate", 1)[0]
+check("g_vaio.procBytesWritten = 0" in shape and
+      "g_vaio.pProcHeader->TotalBytesWritten = 0" in shape and
+      "g_vaio.pProcHeader->TotalBytesRead = 0" in shape and
+      "g_vaio.procPhase = 0.0" in shape,
+      "bridge resets processed-ring counters on render format change")
 conv = read("core/desktop/windows-drivers/bridge/vaio_bridge/VaioSampleConvert.h")
 check("VaioConvertFloatToRing" in conv,
       "float-to-ring inverse converter exists")

@@ -9,10 +9,10 @@ void main() {
         ['vaio', 'vbcallback', 'sysapo', 'asio']);
   });
 
-  test('android offers six modes (B3 + system_fx + rootless_attach)', () {
+  test('android offers six modes (rootless_attach first, round 9 order)', () {
     expect(AudioModes.optionsFor('android'), [
-      'rootless',
       'rootless_attach',
+      'rootless',
       'rootless_shizuku',
       'system_fx',
       'root',
@@ -296,8 +296,8 @@ void main() {
 
   test('Android 模式（B3 + system_fx + rootless_attach）：options, category, compose, normalize', () {
     expect(AudioModes.optionsFor('android'), [
-      'rootless',
       'rootless_attach',
+      'rootless',
       'rootless_shizuku',
       'system_fx',
       'root',

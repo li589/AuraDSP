@@ -413,8 +413,8 @@ try:
     _PARAMS_MAGIC = 0x50444141  # 'AADP'
     _STR_SLOT_IDS = ['eq.curve', 'arbmag.string', 'liveprog.code',
                      'liveprogmc.code', 'convolver.ir.path', 'ddc.load']
-    _STR_SLOT_CAPS = [4096, 262144, 262144, 262144, 4096, 4096]
-    _STR_SLOT_OFFSETS = [8192, 12288, 274432, 536576, 798720, 802816]
+    _STR_SLOT_CAPS = [4096, 262144, 4194304, 4194304, 4096, 4096]
+    _STR_SLOT_OFFSETS = [8192, 12288, 274432, 1323008, 2371584, 2375680]
     _params_buf = None
     _params_view = None
     _params_handle = None
@@ -426,31 +426,31 @@ try:
         global _params_buf, _params_view, _params_handle, _params_original
         if _params_buf is not None:
             return True
-        h = _kernel32.CreateFileMappingW(ctypes.c_void_p(-1), None, 0x04, 0, 1048576,
+        h = _kernel32.CreateFileMappingW(ctypes.c_void_p(-1), None, 0x04, 0, 4194304,
                                          'Local\\AuraDSP_AsioDriverParams')
         if not h:
             _params_err[0] = ctypes.get_last_error()
             return False
         already = ctypes.get_last_error() == 183  # ERROR_ALREADY_EXISTS
         view = _kernel32.MapViewOfFile(ctypes.c_void_p(h), 0x000F001F,
-                                       0, 0, 1048576)
+                                       0, 0, 4194304)
         if not view:
             _params_err[0] = ctypes.get_last_error()
             _kernel32.CloseHandle(ctypes.c_void_p(h))
             return False
         _params_handle = h
         _params_view = view
-        _params_buf = (ctypes.c_char * 1048576).from_address(view)
+        _params_buf = (ctypes.c_char * 4194304).from_address(view)
         if not already:
-            ctypes.memset(view, 0, 1048576)
-            struct.pack_into('<II', _params_buf, 0, _PARAMS_MAGIC, 4)
+            ctypes.memset(view, 0, 4194304)
+            struct.pack_into('<II', _params_buf, 0, _PARAMS_MAGIC, 5)
             _params_original = None
             return True
         # 撞上既有块：先验块头再写。magic/version 不符说明不是
         # 本协议的块（或版本已演进），拒绝劫持写入、判 FAIL，
         # 不得按旧号继续发布（TST1-15/47 相邻硬化）。
         magic, version = struct.unpack_from('<II', _params_buf, 0)
-        if magic != _PARAMS_MAGIC or version != 4:
+        if magic != _PARAMS_MAGIC or version != 5:
             _params_err[0] = -1
             _restore_params_block()
             return False

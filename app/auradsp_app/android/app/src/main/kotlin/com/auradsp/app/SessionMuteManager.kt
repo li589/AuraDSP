@@ -28,9 +28,13 @@ import java.util.concurrent.locks.ReentrantLock
  * Volume 效果 UUID），不改媒体/通知/闹钟流音量。
  *
  * 会话表来源（按优先级）：
- *  1. 本应用持有 DUMP 权限时直接 binder dump `media.audio_policy`（无需
- *     Shizuku 服务在跑；可由一次性 ADB `pm grant` 或 Shizuku 授权自动获得）；
+ *  1. 本应用持有 DUMP 权限时直接 binder dump `media.audio_policy` +
+ *     `audio`（无需 Shizuku 服务在跑；可由一次性 ADB `pm grant` 或
+ *     Shizuku 授权自动获得）；
  *  2. Shizuku 已授权时经 Shizuku shell dump（Shizuku 模式）。
+ * Android 13+ audio_policy 不再含播放器段，活跃播放会话从 `dumpsys audio`
+ * 的 PlaybackActivityMonitor `AudioPlaybackConfiguration` 行解析，捕获
+ * 白名单仍取自 audio_policy。
  * 另外始终监听 `ACTION_OPEN/CLOSE_AUDIO_EFFECT_CONTROL_SESSION` 广播，
  * 在拿不到 dump 权限时仍可为主动广播控制会话的应用静音。
  *
@@ -214,11 +218,10 @@ object SessionMuteManager {
     private fun syncNow() {
         val app = appContext ?: return
         if (!running) return
-        val dump = loadDump(app)
-        if (dump == null || !SessionDump.hasPlayerSection(dump)) return
+        val dumps = loadDumps(app) ?: return
         val pm = app.packageManager
         val selfUid = Process.myUid()
-        val entries = SessionDump.parse(dump, selfUid) { uid ->
+        val entries = SessionDump.parseMerged(dumps.first, dumps.second, selfUid) { uid ->
             runCatching { pm.getPackagesForUid(uid)?.firstOrNull() }.getOrNull()
         }
         val wanted = HashMap<Int, String>()
@@ -255,16 +258,26 @@ object SessionMuteManager {
         }
     }
 
-    private fun loadDump(app: Context): String? {
+    /**
+     * 取会话来源：返回 (audio_policy, audio) 两份 dump 的配对。
+     * Android 13+ audio_policy 没有 Players 段，必须再取 dumpsys audio 的
+     * PlaybackActivityMonitor；旧设备 policy 自带 Players 段时不再多跑一次。
+     * 两路都不可用返回 null（保持现有效果不动，避免误释放）。
+     */
+    private fun loadDumps(app: Context): Pair<String?, String?>? {
         if (SessionDump.hasDumpPermission(app)) {
-            val direct = SessionDump.dumpDirect(app)
-            if (direct != null && SessionDump.hasPlayerSection(direct)) return direct
+            val policy = SessionDump.dumpDirect(app)
+            val policyOk = policy != null && SessionDump.hasPlayerSection(policy)
+            val audio = if (policyOk) null else SessionDump.dumpAudioDirect(app)
+            val audioOk = audio != null && SessionDump.hasAudioServiceSection(audio)
+            if (policyOk || audioOk) return Pair(policy, audio)
         }
         if (ShizukuBridge.running() && ShizukuBridge.granted()) {
-            val viaShizuku = ShizukuBridge.dumpAudioPolicy()
-            if (viaShizuku != null && SessionDump.hasPlayerSection(viaShizuku)) {
-                return viaShizuku
-            }
+            val policy = ShizukuBridge.dumpAudioPolicy()
+            val policyOk = policy != null && SessionDump.hasPlayerSection(policy)
+            val audio = if (policyOk) null else ShizukuBridge.dumpAudioService()
+            val audioOk = audio != null && SessionDump.hasAudioServiceSection(audio)
+            if (policyOk || audioOk) return Pair(policy, audio)
         }
         return null
     }

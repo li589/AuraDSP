@@ -79,13 +79,14 @@ void main() {
 
   test('5.1 fold: per-channel impulse coefficients (L R C LFE LS RS)', () {
     final d = decodeWavFile(_writeWav(6, _impulses(6)))!;
-    // 每帧 [Lout, Rout]：L→(1,0) R→(0,1) C→(k,k) LFE→(0.5,0.5)
-    // LS→(k,0) RS→(0,k)。任一声道错位/镜像/系数串换都会红。
+    // 每帧 [Lout, Rout]：L→(1,0) R→(0,1) C→(k,k) LFE→丢弃(0,0)
+    // LS→(k,0) RS→(0,k)。第 9 轮 owner 裁定 LFE 不混入 L/R（2ch 下
+    // LFE 段静音不亮灯），与 engine/chain/channel_map.h 同口径。
     const expected = <List<double>>[
       [0.5, 0.0],
       [0.0, 0.5],
       [0.5 * _kC, 0.5 * _kC],
-      [0.25, 0.25],
+      [0.0, 0.0],
       [0.5 * _kC, 0.0],
       [0.0, 0.5 * _kC],
     ];
@@ -97,19 +98,42 @@ void main() {
     }
   });
 
-  test('5.1 fold: distinct mixed frame', () {
+  test('5.1 fold: distinct mixed frame (LFE discarded)', () {
     // 六声道互异（含符号）：L .125 R -.375 C .25 LFE -.5 LS .375 RS -.125
+    // LFE -.5 不参与折叠（否则 L/R 各被拉低 .25）。
     final d = decodeWavFile(_writeWav(6, [
       [0.125, -0.375, 0.25, -0.5, 0.375, -0.125]
     ]))!;
     expect(
       d.data[0],
-      closeTo(0.125 + 0.25 * _kC - 0.25 + 0.375 * _kC, _tol),
+      closeTo(0.125 + 0.25 * _kC + 0.375 * _kC, _tol),
     );
     expect(
       d.data[1],
-      closeTo(-0.375 + 0.25 * _kC - 0.25 - 0.125 * _kC, _tol),
+      closeTo(-0.375 + 0.25 * _kC - 0.125 * _kC, _tol),
     );
+  });
+
+  test('7.1 fold: per-channel impulse matches owner round-9 order', () {
+    // 7.1 测试文件 2ch 折叠期望：FL→L、FR→R、C→L+R、LFE→静音、
+    // SL→L、SR→R、BL→L、BR→R（每帧一个声道 0.5 冲激）。
+    final d = decodeWavFile(_writeWav(8, _impulses(8)))!;
+    const expected = <List<double>>[
+      [0.5, 0.0],
+      [0.0, 0.5],
+      [0.5 * _kC, 0.5 * _kC],
+      [0.0, 0.0],
+      [0.5 * _kC, 0.0],
+      [0.0, 0.5 * _kC],
+      [0.5 * _kC, 0.0],
+      [0.0, 0.5 * _kC],
+    ];
+    for (var i = 0; i < 8; i++) {
+      expect(d.data[i * 2], closeTo(expected[i][0], _tol),
+          reason: '7.1 声道 $i 到 L');
+      expect(d.data[i * 2 + 1], closeTo(expected[i][1], _tol),
+          reason: '7.1 声道 $i 到 R');
+    }
   });
 
   test('5ch fold: no LFE, surrounds shift forward (L R C LS RS)', () {

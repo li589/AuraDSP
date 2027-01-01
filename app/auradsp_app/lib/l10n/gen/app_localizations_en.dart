@@ -2297,7 +2297,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get lpApoOutputTooLarge =>
-      'Generated script exceeds the engine 256 KB limit. Reduce filters or split the preset.';
+      'Generated script exceeds the engine 1 MB limit. Reduce filters or split the preset.';
 
   @override
   String get lpApoPreview => 'Generated EEL2 Code Preview';
@@ -5769,4 +5769,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String compBandLabel(Object n) {
     return 'Band $n';
   }
+
+  @override
+  String get androidAppListGrant =>
+      'Grant app list permission to show app icons';
+
+  @override
+  String get noticeAppListPermissionGranted =>
+      'App list permission granted; loading app icons';
+
+  @override
+  String get noticeAppListPermissionDenied =>
+      'App list permission not granted; app icons stay hidden';
 }

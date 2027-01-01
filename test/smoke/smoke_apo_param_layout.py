@@ -366,7 +366,7 @@ def main():
     ov_d = int(re.search(r'const int kApoEpOverrideOffset = (\d+);', dart).group(1))
     used_c = int(re.search(r'APO_BLOCK_USED_BYTES (\d+)', c_h).group(1))
     used_d = int(re.search(r'const int kApoBlockUsedBytes = (\d+);', dart).group(1))
-    check(ov_c == ov_d and used_c == used_d and used_d < 32768,
+    check(ov_c == ov_d and used_c == used_d and used_d < 2 * 1024 * 1024,
           f'覆写表尾段常量双侧一致（{ov_c}/{used_c}）')
     str_caps = [int(x) for x in re.search(
         r'kApoStrSlotCaps\s*=\s*\[([^\]]*)\]', dart).group(1).split(',')]

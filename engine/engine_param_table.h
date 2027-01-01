@@ -1313,8 +1313,8 @@ static std::string liveprogLoadError(int rc, int failedBefore) {
 }
 
 static auradsp_status set_liveprog_code(auradsp_handle h, const void* value, uint32_t bytes) {
-    if (bytes == 0 || bytes > 256 * 1024) {
-        set_error(h, "liveprog.code: invalid length (1..256KiB)");
+    if (bytes == 0 || bytes > 1024 * 1024) {
+        set_error(h, "liveprog.code: invalid length (1..1MiB)");
         return AURADSP_E_PARAM;
     }
     /* APP1-20 修法二：编译在 ctrl_mutex 外进行，只串行化 liveprog 编译。 */
@@ -1424,8 +1424,8 @@ static auradsp_status get_liveprog_status(auradsp_handle h, void* out_value, uin
 /* ---- 多声道 Liveprog（liveprog.mc，方案 B）：与 liveprog.* 全套镜像 ---- */
 static auradsp_status set_liveprogmc_code(auradsp_handle h, const void* value, uint32_t bytes) {
     if (!h->mc_lp) { set_error(h, "liveprogmc.code: host unavailable"); return AURADSP_E_IO; }
-    if (bytes == 0 || bytes > 256 * 1024) {
-        set_error(h, "liveprogmc.code: invalid length (1..256KiB)");
+    if (bytes == 0 || bytes > 1024 * 1024) {
+        set_error(h, "liveprogmc.code: invalid length (1..1MiB)");
         return AURADSP_E_PARAM;
     }
     /* APP1-20 修法二：编译在 ctrl_mutex 外进行，只串行化 liveprog 编译。 */

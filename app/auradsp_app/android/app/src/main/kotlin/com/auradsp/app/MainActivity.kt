@@ -54,6 +54,9 @@ class MainActivity : FlutterActivity() {
     private var pendingShizuku: MethodChannel.Result? = null
     private var shizukuListener: Shizuku.OnRequestPermissionResultListener? = null
 
+    /** 「获取应用列表」权限请求的等待方（A-05 第 9 轮）。 */
+    private var pendingAppListPermission: MethodChannel.Result? = null
+
     /** 本 Activity 装的服务状态回调（onDestroy 只摘自己的，AND-23）。 */
     private var serviceStateListener: ((Boolean, String?, Boolean) -> Unit)? = null
 
@@ -344,7 +347,12 @@ class MainActivity : FlutterActivity() {
                 }
 
                 "sessions" -> submit(probeExecutor, result) {
-                    val dump = ShizukuBridge.dumpAudioPolicy()
+                    val policy = ShizukuBridge.dumpAudioPolicy()
+                    val policyOk = policy != null &&
+                        SessionDump.hasPlayerSection(policy)
+                    val audio = if (policyOk) null else ShizukuBridge.dumpAudioService()
+                    val audioOk = audio != null &&
+                        SessionDump.hasAudioServiceSection(audio)
                     val pm = applicationContext.packageManager
                     val selfUid = Process.myUid()
                     // Android 11+ 包可见性：getPackagesForUid/getNameForUid 对
@@ -358,10 +366,12 @@ class MainActivity : FlutterActivity() {
                     }
                     fun pkgOf(uid: Int): String? =
                         pm.getPackagesForUid(uid)?.firstOrNull() ?: shellMap[uid]
-                    val list = if (dump == null) {
+                    val list = if (!policyOk && !audioOk) {
                         emptyList()
                     } else {
-                        SessionDump.parse(dump, selfUid) { uid -> pkgOf(uid) }.map {
+                        SessionDump.parseMerged(policy, audio, selfUid) { uid ->
+                            pkgOf(uid)
+                        }.map {
                             mapOf(
                                 "sessionId" to it.sessionId,
                                 "uid" to it.uid,
@@ -373,7 +383,8 @@ class MainActivity : FlutterActivity() {
                     }
                     android.util.Log.i(
                         "AuraDSP",
-                        "shizuku sessions: parsed=${list.size} shellMap=${shellMap.size}",
+                        "shizuku sessions: parsed=${list.size} policyOk=$policyOk " +
+                            "audioOk=$audioOk shellMap=${shellMap.size}",
                     )
                     list
                 }
@@ -474,6 +485,47 @@ class MainActivity : FlutterActivity() {
                     val capacity = call.argument<Int>("capacity") ?: 4
                     val bytes = WatchDaemonClient.getParam(name, capacity)
                     bytes
+                }
+
+                // A-05 第 9 轮：会话列表应用图标（仅获得「获取应用列表」权限时加载）。
+                "appListPermission" -> submit(probeExecutor, result) {
+                    mapOf(
+                        "available" to AppIconBridge.permissionAvailable(applicationContext),
+                        "granted" to AppIconBridge.permissionGranted(applicationContext),
+                    )
+                }
+
+                "requestAppListPermission" -> {
+                    if (!AppIconBridge.permissionAvailable(applicationContext)) {
+                        result.success(false)
+                    } else if (AppIconBridge.permissionGranted(applicationContext)) {
+                        result.success(true)
+                    } else {
+                        pendingAppListPermission?.success(false)
+                        pendingAppListPermission = result
+                        try {
+                            requestPermissions(
+                                arrayOf(AppIconBridge.PERMISSION),
+                                REQ_APP_LIST,
+                            )
+                        } catch (t: Throwable) {
+                            pendingAppListPermission = null
+                            result.error(
+                                "request_failed",
+                                t.message ?: "request failed",
+                                null,
+                            )
+                        }
+                    }
+                }
+
+                "appIcons" -> {
+                    val packages = call.argument<List<*>>("packages")
+                        ?.filterIsInstance<String>()
+                        ?: emptyList()
+                    submit(ioExecutor, result) {
+                        AppIconBridge.icons(applicationContext, packages)
+                    }
                 }
 
                 else -> result.notImplemented()
@@ -656,6 +708,12 @@ class MainActivity : FlutterActivity() {
             pendingCapture?.let { launchProjectionConsent(it) }
             return
         }
+        if (requestCode == REQ_APP_LIST) {
+            val pending = pendingAppListPermission
+            pendingAppListPermission = null
+            pending?.success(AppIconBridge.permissionGranted(applicationContext))
+            return
+        }
         if (requestCode == REQ_RECORD_AUDIO) {
             val pending = pendingCapture
             val idx = permissions.indexOf(Manifest.permission.RECORD_AUDIO)
@@ -757,6 +815,8 @@ class MainActivity : FlutterActivity() {
         pendingCapture = null
         pendingShizuku?.success(false)
         pendingShizuku = null
+        pendingAppListPermission?.success(false)
+        pendingAppListPermission = null
         shizukuListener?.let {
             runCatching { Shizuku.removeRequestPermissionResultListener(it) }
         }
@@ -775,5 +835,6 @@ class MainActivity : FlutterActivity() {
         const val REQ_PROJECTION = 4301
         const val REQ_NOTIFICATION = 4201
         const val REQ_RECORD_AUDIO = 4302
+        const val REQ_APP_LIST = 4303
     }
 }

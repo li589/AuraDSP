@@ -4114,7 +4114,7 @@ abstract class AppLocalizations {
   /// No description provided for @lpApoOutputTooLarge.
   ///
   /// In zh, this message translates to:
-  /// **'生成脚本超过引擎 256 KB 上限，请减少滤波器或拆分预设。'**
+  /// **'生成脚本超过引擎 1 MB 上限，请减少滤波器或拆分预设。'**
   String get lpApoOutputTooLarge;
 
   /// No description provided for @lpApoPreview.
@@ -10020,6 +10020,24 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'频段 {n}'**
   String compBandLabel(Object n);
+
+  /// No description provided for @androidAppListGrant.
+  ///
+  /// In zh, this message translates to:
+  /// **'授予「获取应用列表」权限以显示应用图标'**
+  String get androidAppListGrant;
+
+  /// No description provided for @noticeAppListPermissionGranted.
+  ///
+  /// In zh, this message translates to:
+  /// **'已获得应用列表权限，正在加载应用图标'**
+  String get noticeAppListPermissionGranted;
+
+  /// No description provided for @noticeAppListPermissionDenied.
+  ///
+  /// In zh, this message translates to:
+  /// **'未获得应用列表权限，应用图标保持不显示'**
+  String get noticeAppListPermissionDenied;
 }
 
 class _AppLocalizationsDelegate

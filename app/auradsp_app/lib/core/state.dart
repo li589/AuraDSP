@@ -32,6 +32,7 @@ import '../engine/auradsp_ffi.dart' show ParamId, AuraDspLib, VizBands;
 import '../engine/debug_log.dart';
 import '../engine/head_tracker.dart';
 import '../platform/platform_profile.dart';
+import '../platform/port/app_icon.dart';
 import '../platform/port/audio_capture.dart';
 import '../platform/port/plugin_dirs.dart';
 import '../platform/port/registry.dart';
@@ -151,11 +152,22 @@ class AppModel extends ChangeNotifier {
   /// Root 经典模式效果 attach 端口（B5c）；其余平台空实现。
   final RootEffectPort rootEffect;
 
+  /// 会话列表应用图标端口（A-05 第 9 轮）；其余平台空实现。
+  final AppIconPort appIcon;
+
   /// 四模式可用性探测快照（B5b）。默认全不可用，探测回来后覆盖。
   ModeProbeResult androidModeProbe = const ModeProbeResult();
 
   /// Shizuku 模式「当前出声应用」快照（会话表）。
   List<ShizukuSession> shizukuSessions = const <ShizukuSession>[];
+
+  /// 会话列表应用图标缓存（包名 → PNG；仅获得应用列表权限后填充）。
+  Map<String, Uint8List> appIcons = const <String, Uint8List>{};
+
+  /// 设备是否存在 / 是否已授予「获取应用列表」权限。
+  bool appListPermissionAvailable = false;
+  bool appListPermissionGranted = false;
+  final Set<String> _appIconInFlight = <String>{};
 
   /// 捕获态订阅（原生侧推回来的起停/异常）。
   StreamSubscription<CaptureStatus>? _captureSub;
@@ -2124,6 +2136,7 @@ class AppModel extends ChangeNotifier {
     SystemMonitorFactory? systemMonitorFactory,
     ShizukuPort? shizuku,
     RootEffectPort? rootEffect,
+    AppIconPort? appIcon,
     SystemFxPort? systemFx,
     TestSourcePort? testSource,
   }) : _testing = testing,
@@ -2138,6 +2151,7 @@ class AppModel extends ChangeNotifier {
            systemMonitorFactory ?? const NullSystemMonitorFactory(),
        shizuku = shizuku ?? const NullShizukuPort(),
        rootEffect = rootEffect ?? const NullRootEffectPort(),
+       appIcon = appIcon ?? const NullAppIconPort(),
        systemFx = systemFx ?? const NullSystemFxPort(),
        testSource = testSource ?? const NullTestSource() {
     config = ConfigManager.load();

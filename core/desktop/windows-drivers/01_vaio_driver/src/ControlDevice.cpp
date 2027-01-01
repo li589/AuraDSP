@@ -1051,31 +1051,48 @@ AuraControlDevice_OnFormatChange(
     pHeader = reinterpret_cast<PAURA_VAIO_SHARED_HEADER>(g_pRingBuffer);
 
     KeAcquireSpinLock(&g_RingLock, &oldIrql);
-    g_ulCurrentSampleRate    = SampleRate;
-    g_ulCurrentChannels      = Channels;
-    g_ulCurrentBitsPerSample = BitsPerSample;
-    g_ulCurrentFormatKind    = FormatKind;
-    g_ulCurrentValidBits     = ValidBitsPerSample;
-
-    pHeader->SampleRate      = SampleRate;
-    pHeader->Channels        = Channels;
-    pHeader->BitsPerSample   = BitsPerSample;
-    pHeader->BlockAlign      = Channels * (BitsPerSample / 8);
-    pHeader->FormatKind      = FormatKind;
-    pHeader->ValidBitsPerSample = ValidBitsPerSample;
-    pHeader->ChannelMask     = ChannelMask;
-    // 处理后环格式恒跟随渲染流（桥按渲染协商格式写入），同批镜像。
-    if (g_pProcRingBuffer != NULL)
     {
-        PAURA_VAIO_SHARED_HEADER pProcHeader =
-            reinterpret_cast<PAURA_VAIO_SHARED_HEADER>(g_pProcRingBuffer);
-        pProcHeader->SampleRate         = SampleRate;
-        pProcHeader->Channels           = Channels;
-        pProcHeader->BitsPerSample      = BitsPerSample;
-        pProcHeader->BlockAlign         = Channels * (BitsPerSample / 8);
-        pProcHeader->FormatKind         = FormatKind;
-        pProcHeader->ValidBitsPerSample = ValidBitsPerSample;
-        pProcHeader->ChannelMask        = ChannelMask;
+        const BOOLEAN shapeChanged =
+            g_ulCurrentSampleRate != SampleRate ||
+            g_ulCurrentChannels != Channels ||
+            g_ulCurrentBitsPerSample != BitsPerSample ||
+            g_ulCurrentFormatKind != FormatKind ||
+            g_ulCurrentValidBits != ValidBitsPerSample;
+        g_ulCurrentSampleRate    = SampleRate;
+        g_ulCurrentChannels      = Channels;
+        g_ulCurrentBitsPerSample = BitsPerSample;
+        g_ulCurrentFormatKind    = FormatKind;
+        g_ulCurrentValidBits     = ValidBitsPerSample;
+
+        pHeader->SampleRate      = SampleRate;
+        pHeader->Channels        = Channels;
+        pHeader->BitsPerSample   = BitsPerSample;
+        pHeader->BlockAlign      = Channels * (BitsPerSample / 8);
+        pHeader->FormatKind      = FormatKind;
+        pHeader->ValidBitsPerSample = ValidBitsPerSample;
+        pHeader->ChannelMask     = ChannelMask;
+        // 处理后环格式恒跟随渲染流（桥按渲染协商格式写入），同批镜像。
+        if (g_pProcRingBuffer != NULL)
+        {
+            PAURA_VAIO_SHARED_HEADER pProcHeader =
+                reinterpret_cast<PAURA_VAIO_SHARED_HEADER>(g_pProcRingBuffer);
+            pProcHeader->SampleRate         = SampleRate;
+            pProcHeader->Channels           = Channels;
+            pProcHeader->BitsPerSample      = BitsPerSample;
+            pProcHeader->BlockAlign         = Channels * (BitsPerSample / 8);
+            pProcHeader->FormatKind         = FormatKind;
+            pProcHeader->ValidBitsPerSample = ValidBitsPerSample;
+            pProcHeader->ChannelMask        = ChannelMask;
+            if (shapeChanged)
+            {
+                // 第 9 轮：渲染几何切换后处理后环读游标按新帧宽重新
+                // 对齐当前写侧，旧格式尾巴不得被新几何误读（虚拟
+                // 麦克风在非 7.1 系统配置切换后的无声/错位根因）。
+                pProcHeader->ReadOffset = pProcHeader->WriteOffset;
+                pProcHeader->TotalBytesRead = pProcHeader->TotalBytesWritten;
+                g_bCaptureXformValid = FALSE;
+            }
+        }
     }
     KeReleaseSpinLock(&g_RingLock, oldIrql);
 }

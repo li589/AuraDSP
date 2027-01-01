@@ -1456,8 +1456,11 @@ dbg = 0;
         // 不能当作这次的失败原因。
         detail = l.lpCompileInterrupted;
       } else {
+        // 状态 0 只在没有引擎报错时才是「缺少 @init 段」；长度拒绝等
+        // 参数校验失败发生在编译前，lp_status 仍停在上一次值 0，此时
+        // 必须显示真实引擎错误而不是误报缺段。
         final mapped = switch (st) {
-          0 => l.lpErrInitMissing,
+          0 => err == null ? l.lpErrInitMissing : null,
           -1 => l.lpErrInitSyntax,
           -2 => l.lpErrSampleMissing,
           -3 => l.lpErrSampleSyntax,

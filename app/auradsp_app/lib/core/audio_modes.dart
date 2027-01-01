@@ -87,8 +87,8 @@ abstract final class AudioModes {
   // 2026-12-04 增补 system_fx：session 0 内置 DynamicsProcessing 全局效果。
   // 'rootless' 沿用存量 id = 独占；语义与依赖见 android_processing_mode.dart。
   static const List<String> android = [
-    'rootless',
     'rootless_attach',
+    'rootless',
     'rootless_shizuku',
     'system_fx',
     'root',

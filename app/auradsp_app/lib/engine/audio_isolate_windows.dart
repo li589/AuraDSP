@@ -467,6 +467,7 @@ class WindowsCaptureController {
     required bool loopback,
     required String outputEndpoint,
     String? mirrorEndpoint,
+    bool forceOutputRebuild = false,
   }) {
     _pendingAttach++;
     return _serialize(() async {
@@ -491,6 +492,7 @@ class WindowsCaptureController {
         final curMirrorId =
             curMirror is WasapiOut ? curMirror.endpointId : null;
         if (cur == null ||
+            forceOutputRebuild ||
             curId != outputEndpoint ||
             curMirrorId != mirrorEndpoint) {
           _outputWasRebuilt = true;
@@ -633,8 +635,9 @@ class WindowsCaptureController {
       return false;
     }
     final n = created;
-    // 镜像（2×2 S3）：主输出已就绪后尽力挂镜像——挂不上/率不
-    // 一致就主路单独跑，绝不因镜像失败回滚主输出。
+    // 镜像（2×2 S3）：主输出已就绪后尽力挂镜像——挂不上就主路
+    // 单独跑，绝不因镜像失败回滚主输出。镜像设备率与主路不同
+    // 由 MirrorAudioOut 内线性重采样适配（第 9 轮）。
     AudioOut out = n;
     if (mirrorEndpoint != null && mirrorEndpoint != endpointId) {
       WasapiOut? mir;
@@ -642,27 +645,13 @@ class WindowsCaptureController {
         mir = await _createOut(
             endpointId: mirrorEndpoint, requestedSampleRate: n.sampleRate);
         mir.start();
-        if (mir.sampleRate == n.sampleRate) {
-          out = MirrorAudioOut(n, mir, onMirrorError: (e, st) {
-            swallow(e, st);
-            dbgLog('capturemode: mirror dropped after failure: $e');
-          });
-          dbgLog('capturemode: mirror attached endpoint='
-              '${mirrorEndpoint.isEmpty ? "(default)" : mirrorEndpoint}');
-        } else {
-          dbgLog('capturemode: mirror refused (rate ${mir.sampleRate} '
-              '!= main ${n.sampleRate})');
-          try {
-            mir.stop();
-          } catch (e, st) {
-            swallow(e, st);
-          }
-          try {
-            mir.dispose();
-          } catch (e, st) {
-            swallow(e, st);
-          }
-        }
+        out = MirrorAudioOut(n, mir, onMirrorError: (e, st) {
+          swallow(e, st);
+          dbgLog('capturemode: mirror dropped after failure: $e');
+        });
+        dbgLog('capturemode: mirror attached endpoint='
+            '${mirrorEndpoint.isEmpty ? "(default)" : mirrorEndpoint}'
+            '${mir.sampleRate == n.sampleRate ? '' : ' rate=${mir.sampleRate} (resampled)'}');
       } catch (e, st) {
         swallow(e, st);
         dbgLog('capturemode: mirror init failed '

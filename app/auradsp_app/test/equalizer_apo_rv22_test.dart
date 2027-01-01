@@ -367,7 +367,7 @@ void main() {
           reason: '默认 dropAfter 必须有 selected 语义');
       semantics.dispose();
 
-      await tester.tap(find.byIcon(Icons.clear_rounded));
+      await tester.tap(find.byIcon(Icons.cleaning_services_rounded));
       await tester.pumpAndSettle();
       expect(find.text('清空输入？'), findsOneWidget,
           reason: '用户内容清屏必须先确认');

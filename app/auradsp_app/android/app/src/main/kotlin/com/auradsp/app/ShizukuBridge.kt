@@ -134,4 +134,7 @@ object ShizukuBridge {
 
     /** 会话表原始 dump（dumpsys media.audio_policy）。 */
     fun dumpAudioPolicy(): String? = exec("dumpsys media.audio_policy")
+
+    /** AudioService 原始 dump（dumpsys audio；Android 13+ 活跃播放会话来源）。 */
+    fun dumpAudioService(): String? = exec("dumpsys audio")
 }

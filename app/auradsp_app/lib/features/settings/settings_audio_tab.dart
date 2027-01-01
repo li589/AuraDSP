@@ -898,6 +898,45 @@ Widget _attachStatusBlock(BuildContext context, AppModel model) {
   return Column(crossAxisAlignment: CrossAxisAlignment.start, children: rows);
 }
 
+/// 会话列表应用图标（A-05 第 9 轮）：仅当已获得「获取应用列表」权限并
+/// 取到该包图标时渲染 26px 圆角图标；无权限/无图标返回零尺寸，保持原布局。
+Widget _sessionAppIcon(AppModel model, String packageName) {
+  final bytes = model.appIcons[packageName];
+  if (bytes == null) return const SizedBox.shrink();
+  return Padding(
+    padding: const EdgeInsets.only(right: AuraSpace.xs),
+    child: ClipRRect(
+      borderRadius: BorderRadius.circular(6),
+      child: Image.memory(
+        bytes,
+        width: 26,
+        height: 26,
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+      ),
+    ),
+  );
+}
+
+/// 有「获取应用列表」权限入口但尚未授予时的授权 chip（无该权限的设备不显示）。
+Widget? _appListPermissionChip(
+  BuildContext context,
+  AppModel model,
+  AppLocalizations l,
+) {
+  if (!model.appListPermissionAvailable || model.appListPermissionGranted) {
+    return null;
+  }
+  return Align(
+    alignment: Alignment.centerLeft,
+    child: AuraChip(
+      l.androidAppListGrant,
+      icon: Icons.apps,
+      onTap: () => model.requestAppListPermission(),
+    ),
+  );
+}
+
 /// Shizuku 模式的引导块：未安装 → 未运行 → 未授权 → 就绪（会话名单）。
 Widget _shizukuStatusBlock(BuildContext context, AppModel model) {
   final l = l10nOf(context);
@@ -952,6 +991,11 @@ Widget _shizukuStatusBlock(BuildContext context, AppModel model) {
         ),
       ),
     );
+    final permChip = _appListPermissionChip(context, model, l);
+    if (permChip != null) {
+      rows.add(const SizedBox(height: AuraSpace.xs));
+      rows.add(permChip);
+    }
     final sessions = model.shizukuSessions;
     if (sessions.isEmpty) {
       rows.add(const SizedBox(height: AuraSpace.xs));
@@ -978,6 +1022,7 @@ Widget _shizukuStatusBlock(BuildContext context, AppModel model) {
                         : null,
                     visualDensity: VisualDensity.compact,
                   ),
+                  _sessionAppIcon(model, s.packageName),
                   Expanded(
                     // UX-SET-30：末段名作标题、完整包名作副行，便于认应用。
                     child: Column(
@@ -1042,6 +1087,11 @@ Widget _rootEnhancedListBlock(BuildContext context, AppModel model) {
       ),
     ),
   );
+  final permChip = _appListPermissionChip(context, model, l);
+  if (permChip != null) {
+    rows.add(const SizedBox(height: AuraSpace.xs));
+    rows.add(permChip);
+  }
   final sessions = model.rootSessions;
   if (sessions.isEmpty) {
     rows.add(const SizedBox(height: AuraSpace.xs));
@@ -1064,6 +1114,7 @@ Widget _rootEnhancedListBlock(BuildContext context, AppModel model) {
                   onChanged: (_) => model.toggleProcessingUid(s.uid),
                   visualDensity: VisualDensity.compact,
                 ),
+                _sessionAppIcon(model, s.packageName),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,

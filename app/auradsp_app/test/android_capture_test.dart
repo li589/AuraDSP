@@ -274,6 +274,25 @@ void main() {
       expect(m.bypass, isTrue);
     });
 
+    test('第 9 轮：捕获中切模式自动停捕获并回旁路/关电源', () async {
+      final fake = _FakeCapture();
+      final m = AppModel(testing: true, audioCapture: fake);
+      addTearDown(m.dispose);
+      m.engineHandle = 0x1234;
+      m.audioMode = 'rootless';
+      await m.togglePower();
+      expect(m.captureOn, isTrue);
+      expect(m.powerOn, isTrue);
+      expect(m.bypass, isFalse);
+
+      m.setAudioMode('rootless_attach');
+      await Future<void>.delayed(Duration.zero);
+      expect(fake.stopCalls, 1);
+      expect(m.captureOn, isFalse);
+      expect(m.bypass, isTrue);
+      expect(m.powerOn, isFalse);
+    });
+
     test('系统撤销投射：捕获态归零且自动回旁路', () async {
       final fake = _FakeCapture();
       final m = AppModel(testing: true, audioCapture: fake);

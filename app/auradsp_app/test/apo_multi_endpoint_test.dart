@@ -43,7 +43,7 @@ void main() {
 
   group('第四十一轮立项、第四十七轮升 v4、Task 18 升 v6、Task 1 升 v7、R-G04-1 升 v8、P2 升 v13、deesser.channels 升 v20、稳定槽位升 v22、deesser.threshold@417：参数块布局常量', () {
     test('旧压缩阈值/比率槽保持，P2 追加到 350..399', () {
-      expect(kApoParamBlockVersion, 22);
+      expect(kApoParamBlockVersion, 23);
       expect(kApoNumParamCount, 418);
       // v22：数值区按容量预留，字符串区偏移固定，新增参数不再移动字符串。
       expect(kApoValuesCapacity, 480);
@@ -74,10 +74,10 @@ void main() {
       expect(kApoNumParamIndex['comp.band1.knee'], 410);
       expect(kApoNumParamIndex['comp.band7.knee'], 416);
       expect(kApoNumParamIndex['deesser.threshold'], 417);
-      expect(kApoEpOverrideOffset, 29696);
+      expect(kApoEpOverrideOffset, 1061888);
       expect(kApoEpOverrideCount, 8);
       expect(kApoEpOverrideEntryBytes, 24);
-      expect(kApoBlockUsedBytes, 29888);
+      expect(kApoBlockUsedBytes, 1062080);
       expect(kApoBlockUsedBytes,
           kApoEpOverrideOffset + kApoEpOverrideCount * kApoEpOverrideEntryBytes);
       expect(kApoBlockUsedBytes, lessThan(kApoBlockMappingBytes));
@@ -86,7 +86,7 @@ void main() {
 
   group('v22 参数块陈旧判定（publisher 纯函数）', () {
     test('版本不符 / 旧 count 重铺；相同或更大 count 保留', () {
-      const localVersion = 22;
+      const localVersion = 23;
       const localCount = 418;
       expect(
         apoParamBlockStale(
@@ -99,7 +99,7 @@ void main() {
       );
       expect(
         apoParamBlockStale(
-          blockVersion: 22,
+          blockVersion: 23,
           blockCount: 417,
           localVersion: localVersion,
           localCount: localCount,
@@ -108,7 +108,7 @@ void main() {
       );
       expect(
         apoParamBlockStale(
-          blockVersion: 22,
+          blockVersion: 23,
           blockCount: 418,
           localVersion: localVersion,
           localCount: localCount,
@@ -117,7 +117,7 @@ void main() {
       );
       expect(
         apoParamBlockStale(
-          blockVersion: 22,
+          blockVersion: 23,
           blockCount: 419,
           localVersion: localVersion,
           localCount: localCount,

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:auradsp_app/features/liveprog/eel_editor_support.dart';
+import 'package:auradsp_app/features/liveprog/segmented_editor.dart';
 import 'package:auradsp_app/core/config.dart';
 import 'package:auradsp_app/core/selection/resource_library.dart';
 import 'package:auradsp_app/features/liveprog/liveprog_library.dart';
@@ -32,6 +33,73 @@ void main() {
     final en = lookupAppLocalizations(const Locale('en'));
     final blocking = EelLinter.lint(en, src).where((i) => i.blocking);
     expect(blocking.toList(), isEmpty);
+  });
+
+  test('大脚本分段着色：每段内注释/指令/关键字/变量/数字全量着色，不整类丢弃', () {
+    final f = File('${repoRoot().path}/test/data/large_eel_test.eel');
+    final src = f.readAsStringSync();
+    final tokens = EelSyntaxHighlighter.tokenize(src);
+    final errs = EelSyntaxHighlighter.errorRangesFor(src, const {});
+    final ranges = <(int, int)>[];
+    var start = 0;
+    while (start < src.length) {
+      var end = (start + kSegmentedChunkChars).clamp(0, src.length);
+      if (end < src.length) {
+        final nl = src.lastIndexOf('\n', end - 1);
+        if (nl >= start) end = nl + 1;
+      }
+      if (end <= start) end = start + 1;
+      ranges.add((start, end));
+      start = end;
+    }
+    expect(ranges.length, greaterThan(10), reason: '夹具应切出多段');
+    final kinds = <int>{};
+    var checkedTokens = 0;
+    for (final (a, b) in ranges) {
+      final runs = EelSyntaxHighlighter.buildRunsInRange(
+        text: src,
+        start: a,
+        end: b,
+        baseStyle: const TextStyle(),
+        isDark: true,
+        allTokens: tokens,
+        allErrorRanges: errs,
+        colorOnly: true,
+      );
+      expect(runs, isNotEmpty);
+      for (final r in runs) {
+        final weight = r.style?.fontWeight;
+        final style = r.style?.fontStyle;
+        if ((weight != null && weight != FontWeight.normal) ||
+            (style != null && style != FontStyle.normal)) {
+          fail('大脚本 colorOnly 段不应带粗体/斜体');
+        }
+      }
+      var ri = 0;
+      for (final t in tokens) {
+        if (t.end <= a) continue;
+        if (t.start >= b) break;
+        final at = t.start < a ? a : t.start;
+        while (ri < runs.length && runs[ri].end <= at) {
+          ri++;
+        }
+        expect(ri, lessThan(runs.length), reason: 'token 应有对应 run');
+        expect(runs[ri].style?.color, isNotNull,
+            reason: '大脚本段内 token kind=${t.kind} @$at 未被着色');
+        kinds.add(t.kind);
+        checkedTokens++;
+      }
+    }
+    expect(checkedTokens, greaterThan(5000));
+    for (final k in [
+      EelSyntaxHighlighter.kComment,
+      EelSyntaxHighlighter.kDirective,
+      EelSyntaxHighlighter.kKeyword,
+      EelSyntaxHighlighter.kVariable,
+      EelSyntaxHighlighter.kNumber,
+    ]) {
+      expect(kinds, contains(k), reason: '夹具应覆盖 kind $k');
+    }
   });
 
   test('APP2-66 save 目标目录不存在不静默回退', () {

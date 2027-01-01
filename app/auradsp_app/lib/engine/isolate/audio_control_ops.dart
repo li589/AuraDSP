@@ -237,7 +237,7 @@ Map<String, dynamic> readEngineParams(
   final iArbE = idp(ParamId.arbmagEnable),
       iArbR = idp(ParamId.arbmagReady);
   final iArbN = idp(ParamId.arbmagNodeCount);
-  /* 字符串回读三 id（调研 §1.2）：cap 按 id——liveprog/arbmag 256 KiB、
+  /* 字符串回读三 id（调研 §1.2）：cap 按 id——liveprog 1 MiB、arbmag 256 KiB、
    * eq.curve 4 KiB（引擎 set 侧上限即 4096）。只随防抖回读窗口跑，
    * setter 热路径零开销。三者走 AuraDspLib.getString（内部自建 ID
    * 缓冲区），不需要在这里预分配 id。 */
@@ -270,7 +270,7 @@ Map<String, dynamic> readEngineParams(
       p,
       h,
       'liveprog.code',
-      256 * 1024,
+      1024 * 1024,
     );
     final arbmagRb = AuraDspLib.getString(
       p,

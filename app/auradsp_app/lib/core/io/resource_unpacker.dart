@@ -24,7 +24,8 @@ import '../error_sink.dart';
 
 /// 资源包内容版本：随包资源发生变化时必须 +1，否则老设备不会重新解包。
 /// 2：2026-12-07 core 包剔除桌面 CLAP 插件二进制（Android 不加载）。
-const int kResourceBundleVersion = 4;
+/// 5：2027-01-01 第 9 轮口径——内置全量 MilkDrop/VDC/LiveProg 脚本 + 轻量卷积 IR。
+const int kResourceBundleVersion = 5;
 
 /// APK 内资源包路径。zip 放 `android/app/src/main/assets/resources/`（AGP
 /// 直接打进 APK assets，不做 Flutter 全平台资产——否则桌面发行包白背

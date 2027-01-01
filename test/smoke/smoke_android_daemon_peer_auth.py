@@ -133,11 +133,12 @@ check("SessionParser 定义 AID_AUDIOSERVER=1047 并统一排除",
       "AID_AUDIOSERVER = 1047" in session_parser
       and "isExcludedUid(uid, selfUid)" in session_parser
       and "uid == selfUid || uid == AID_AUDIOSERVER" in session_parser)
-check("EffectCore.sessionList 接收 selfUid 并传给 SessionParser",
-      "public List<SessionParser.Entry> sessionList(int selfUid)" in read(
-          os.path.join(DAEMON_DIR, "EffectCore.java"))
-      and "SessionParser.parse(dump, selfUid, pkgMap)" in read(
-          os.path.join(DAEMON_DIR, "EffectCore.java")))
+effect_core = read(os.path.join(DAEMON_DIR, "EffectCore.java"))
+check("EffectCore.sessionList 接收 selfUid 并合并 audio dump 交给 SessionParser",
+      "public List<SessionParser.Entry> sessionList(int selfUid)" in effect_core
+      and "SessionParser.parseMerged(policy, audio, selfUid, pkgMap)" in effect_core
+      and "/system/bin/dumpsys audio" in effect_core
+      and "SessionParser.hasAudioServiceSection(audio)" in effect_core)
 check("WatchDaemon 用 ownerUid 调 sessionList",
       "core.sessionList(ownerUid)" in daemon)
 session_dump = read(os.path.join(
@@ -153,11 +154,28 @@ check("A-05：会话段头兼容 Players 与 AudioTrack clients",
       and "hasPlayerSection" in session_parser
       and "AudioTrack" in session_parser
       and "clients?" in session_parser
-      and "SessionDump.hasPlayerSection(dump)" in read(os.path.join(
+      and "SessionDump.hasPlayerSection(policy)" in read(os.path.join(
           APP, "android", "app", "src", "main", "kotlin", "com", "auradsp",
           "app", "RootEffectBridge.kt"))
-      and "SessionParser.hasPlayerSection(dump)" in read(os.path.join(
-          DAEMON_DIR, "EffectCore.java")))
+      and "SessionParser.hasPlayerSection(policy)" in effect_core)
+check("A-02 第 9 轮：SessionDump/SessionParser 支持 dumpsys audio 播放活动段并合并",
+      "hasAudioServiceSection" in session_dump
+      and "parseMerged" in session_dump
+      and "dumpAudioDirect" in session_dump
+      and "AudioPlaybackConfiguration" in session_dump
+      and "hasAudioServiceSection" in session_parser
+      and "parseMerged" in session_parser
+      and "AudioPlaybackConfiguration" in session_parser)
+check("A-02 第 9 轮：App 会话入口均接 audio dump 兜底",
+      "parseMerged" in read(os.path.join(
+          APP, "android", "app", "src", "main", "kotlin", "com", "auradsp",
+          "app", "SessionMuteManager.kt"))
+      and "dumpAudioService" in read(os.path.join(
+          APP, "android", "app", "src", "main", "kotlin", "com", "auradsp",
+          "app", "ShizukuBridge.kt"))
+      and "SessionDump.parseMerged(policy, audio, selfUid)" in read(os.path.join(
+          APP, "android", "app", "src", "main", "kotlin", "com", "auradsp",
+          "app", "MainActivity.kt")))
 
 check("finding-20 巡检查询包 UID 并限定 owner 用户",
       "pm list packages --user " in watchdog
@@ -351,6 +369,28 @@ public final class PeerAuthDriver {
               legacyClientsParsed.size() == 1
               && legacyClientsParsed.get(0).sessionId == 129
               && legacyClientsParsed.get(0).uid == 10345);
+        final String audioDump =
+            "PlaybackActivityMonitor dump time: 22:52:28\n"
+            + "  players:\n"
+            + "  AudioPlaybackConfiguration piid:1343 deviceId:0 type:android.media.AudioTrack u/pid:10345/32598 state:started attr:AudioAttributes: usage=USAGE_MEDIA content=CONTENT_TYPE_MUSIC flags=0xA00 tags= bundle=null sessionId:1249\n"
+            + "  AudioPlaybackConfiguration piid:1344 deviceId:0 type:android.media.AudioTrack u/pid:10234/1234 state:started attr:AudioAttributes: usage=USAGE_MEDIA content=CONTENT_TYPE_MUSIC flags=0x800 tags= bundle=null sessionId:1250\n"
+            + "  AudioPlaybackConfiguration piid:1345 deviceId:0 type:android.media.AudioTrack u/pid:1047/1 state:started attr:AudioAttributes: usage=USAGE_MEDIA content=CONTENT_TYPE_MUSIC flags=0x800 tags= bundle=null sessionId:1251\n"
+            + "  AudioPlaybackConfiguration piid:79 deviceId:0 type:android.media.SoundPool u/pid:1000/2115 state:idle attr:AudioAttributes: usage=USAGE_ASSISTANCE_SONIFICATION content=CONTENT_TYPE_SONIFICATION flags=0x800 tags= bundle=null sessionId:0\n";
+        check("SessionParser.hasAudioServiceSection accepts dumpsys audio",
+              SessionParser.hasAudioServiceSection(audioDump));
+        check("SessionParser.hasAudioServiceSection rejects unrelated output",
+              !SessionParser.hasAudioServiceSection("Error: permission denied"));
+        java.util.List<SessionParser.Entry> merged = SessionParser.parseMerged(
+            "  - uid=10345, allowPlaybackCapture=false , packageName=com.example.player\n",
+            audioDump, owner, pkgOfUid);
+        check("SessionParser.parseMerged parses dumpsys audio active player",
+              merged.size() == 1
+              && merged.get(0).sessionId == 1249
+              && merged.get(0).uid == 10345
+              && merged.get(0).usage.equals("USAGE_MEDIA")
+              && merged.get(0).contentType.equals("CONTENT_TYPE_MUSIC"));
+        check("SessionParser.parseMerged keeps policy capture allowlist",
+              merged.size() == 1 && !merged.get(0).captureAllowed);
 
         if (fails == 0) {
             System.out.println("==== ALL PASS (fail=0)");
@@ -404,6 +444,10 @@ EXPECTED_PASS = (
     "SessionParser.hasPlayerSection rejects unrelated output",
     "SessionParser parses modern AudioTrack clients layout",
     "SessionParser parses AudioTrack Clients legacy layout",
+    "SessionParser.hasAudioServiceSection accepts dumpsys audio",
+    "SessionParser.hasAudioServiceSection rejects unrelated output",
+    "SessionParser.parseMerged parses dumpsys audio active player",
+    "SessionParser.parseMerged keeps policy capture allowlist",
 )
 # 反向对照必须红在这些判别断言上（编译失败、驱动没跑起来不算信号活）。
 DISCRIMINATING_ALWAYS_ALLOW = (

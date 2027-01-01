@@ -21,6 +21,12 @@
     <uses-permission
         android:name="android.permission.DUMP"
         tools:ignore="ProtectedPermissions" />
+    <!-- A-05 第 9 轮：会话列表应用图标。仅在设备定义且用户授予「获取应用列表」
+         （MIUI/HyperOS 的 com.android.permission.GET_INSTALLED_APPS）时加载 logo，
+         无权限保持纯文字现状。 -->
+    <uses-permission
+        android:name="com.android.permission.GET_INSTALLED_APPS"
+        tools:ignore="ProtectedPermissions" />
     <!-- 在线歌词检索（2026-12-04）：release 构建不会自动带 INTERNET，
          缺少时 HttpClient 直接抛 SocketException，歌词恒 notFound。 -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -93,6 +99,11 @@
     <queries>
         <!-- B5b：Android 11+ 包可见性——不声明就查不到 Shizuku 是否安装 -->
         <package android:name="moe.shizuku.privileged.api" />
+        <!-- A-05 第 9 轮：会话列表应用图标需解析会话包名对应的应用图标。 -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>

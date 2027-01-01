@@ -833,7 +833,7 @@
     }
   },
   "lpApoApply": "エディタに読み込む",
-  "lpApoOutputTooLarge": "生成スクリプトがエンジンの 256 KB 上限を超えています。フィルターを減らすかプリセットを分割してください。",
+  "lpApoOutputTooLarge": "生成スクリプトがエンジンの 1 MB 上限を超えています。フィルターを減らすかプリセットを分割してください。",
   "lpApoPreview": "生成された EEL2 コードプレビュー",
   "lpFind": "検索",
   "lpReplace": "置換",
@@ -2381,5 +2381,8 @@
   "lpApoReplaceConfirmBody": "現在の入力内容が選択したファイルで置き換えられます。元に戻せません。",
   "milkdropPathRejected": "MilkDrop プリセットのパスは信頼できないため適用されませんでした",
   "compBandDisabled": "無効",
-  "compBandLabel": "バンド {n}"
+  "compBandLabel": "バンド {n}",
+  "androidAppListGrant": "アプリ一覧の権限を許可してアプリアイコンを表示",
+  "noticeAppListPermissionGranted": "アプリ一覧の権限を許可しました。アプリアイコンを読み込みます",
+  "noticeAppListPermissionDenied": "アプリ一覧の権限が許可されていません。アプリアイコンは表示されません"
 }

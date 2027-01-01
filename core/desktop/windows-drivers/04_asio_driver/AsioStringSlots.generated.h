@@ -13,10 +13,10 @@ inline constexpr const char* kAsioStrSlotIds[ASIO_DRIVER_PARAMS_STR_SLOT_COUNT] 
     "ddc.load",
 };
 inline constexpr uint32_t kAsioStrSlotCaps[ASIO_DRIVER_PARAMS_STR_SLOT_COUNT] = {
-    4096u, 262144u, 262144u, 262144u, 4096u, 4096u
+    4096u, 262144u, 1048576u, 1048576u, 4096u, 4096u
 };
 inline constexpr uint32_t kAsioStrSlotOffsets[ASIO_DRIVER_PARAMS_STR_SLOT_COUNT] = {
-    8192u, 12288u, 274432u, 536576u, 798720u, 802816u
+    8192u, 12288u, 274432u, 1323008u, 2371584u, 2375680u
 };
 static_assert(sizeof(kAsioStrSlotIds) / sizeof(kAsioStrSlotIds[0]) ==
                   ASIO_DRIVER_PARAMS_STR_SLOT_COUNT,

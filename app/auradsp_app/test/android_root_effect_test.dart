@@ -320,6 +320,47 @@ void main() {
     expect(model.rootEffectAttached, isFalse);
   });
 
+  test('第 9 轮：Root 经典 → 增强切模式自动释放旧效果并回旁路/关电源', () async {
+    final root = _FakeRootEffect();
+    final model = _model(root);
+    addTearDown(model.dispose);
+    model.androidModeProbe = const ModeProbeResult(
+        rootAvailable: true, moduleInstalled: true);
+    await model.togglePower();
+    expect(model.rootEffectAttached, isTrue);
+    expect(model.powerOn, isTrue);
+    expect(model.bypass, isFalse);
+
+    model.setAudioMode('root_enhanced');
+    await Future<void>.delayed(Duration.zero);
+    expect(root.detachCalls, 1);
+    expect(root.stopWatcherCalls, greaterThanOrEqualTo(1));
+    expect(model.rootEffectAttached, isFalse);
+    expect(model.bypass, isTrue);
+    expect(model.powerOn, isFalse);
+  });
+
+  test('第 9 轮：Root 增强 → 经典切模式停守望/释放，电源灭', () async {
+    final root = _FakeRootEffect();
+    final model = _model(root);
+    addTearDown(model.dispose);
+    model.audioMode = 'root_enhanced';
+    model.androidModeProbe = const ModeProbeResult(
+        rootAvailable: true, moduleInstalled: true);
+    await model.togglePower();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(model.rootEffectAttached, isTrue);
+    final beforeStop = root.stopWatcherCalls;
+
+    model.setAudioMode('root');
+    await Future<void>.delayed(Duration.zero);
+    expect(root.detachCalls, 1);
+    expect(root.stopWatcherCalls, greaterThan(beforeStop));
+    expect(model.rootEffectAttached, isFalse);
+    expect(model.bypass, isTrue);
+    expect(model.powerOn, isFalse);
+  });
+
   test('Root viz 反向帧：按引擎 ABI 布局解码电平/频谱/GR/声道', () {
     final b = ByteData(1600);
     b.setUint64(0, 42, Endian.little);

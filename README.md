@@ -42,7 +42,7 @@ UI 与引擎之间只有一层 **C ABI**（`engine/auradsp_engine.h`）：UI 不
 ## 特性
 
 - **一套界面，多种形态**：Windows 桌面（WASAPI / AuraVAIO 虚拟声卡 / Voicemeeter / ASIO）、
-  Linux 桌面（虚拟声卡 / 内核驱动两模式 + ALSA 专家模式）、Android Rootless（普通独占 / 附加 / Shizuku / 系统全局）与 Root（经典 AIDL effects HAL 全局 / 增强按应用）。
+  Linux 桌面（虚拟声卡 / 内核驱动两模式 + ALSA 专家模式）、Android Rootless（附加 / 普通独占 / Shizuku / 系统全局）与 Root（经典 AIDL effects HAL 全局 / 增强按应用）。
 - **自研 DSP 链**：12 个自研效果 TU + 12 级经典算法链（可重排序）+ 卷积 / DDC / EEL2 可编程脚本；
   参数与预设全数据驱动，引擎参数表单一真源、双端对账门禁看守。
 - **真插件宿主**：VST3 / CLAP / VST2 三格式、4 槽 × 5 级插入；64 位进程内加载，
@@ -237,14 +237,14 @@ cd app/auradsp_app && flutter build apk --debug
 | **Desktop** | Windows 10 / 11 | WASAPI 泵 + `auradsp_engine.dll` 进程内 FFI | ● 主力，全功能 |
 | **Linux** | Ubuntu（PulseAudio / PipeWire） | 同一 C ABI 的 `libauradsp_engine.so` + PA simple API（ALSA 直连为专家模式） | ● 已交付，与 Windows 功能对等 |
 | **Root** | Android（KSU / Magisk） | 经典 AIDL effects HAL 全局 / 增强 per-app 守护进程 | ● 模块 v0.1.0 可用（经典全局 + 增强按应用） |
-| **Rootless** | Android APK | 播放捕获 + 原生 DSP（普通独占 / 附加 / Shizuku / 系统全局） | ● v0.1.0 可用，无需 Root |
+| **Rootless** | Android APK | 播放捕获 + 原生 DSP（附加 / 普通独占 / Shizuku / 系统全局） | ● v0.1.0 可用，无需 Root |
 
 Windows 主卡三范式（ADR-014，`audio_modes.dart`）：**附加模式**（`sysapo` 系统 APO，默认）·
 **普通管线模式**（端点含 `vaio` AuraVAIO 虚拟声卡与 `vbcallback` Voicemeeter 回调；管线内输入/输出各自独立二选一 WASAPI / VAIO、四格自由组合，VAIO 输出时可把处理后音频镜像监听到所选 WASAPI 设备）·
 **ASIO 模式**（虚拟 ASIO / ASIO Client 二选一，2/4/6/8 声道）。
 Linux 两模式：`virtual`（null-sink 虚拟声卡，默认）· `driver`（snd-aloop 内核回环），外加 ALSA 专家直连；
 早期的 `system` 模式已于 2026-12 取消（与全局音效器定位相悖）。
-Android Rootless 四模式（`audio_modes.dart`）：**普通独占**（媒体压零 + 通知/闹钟流输出；连接耳机时闹钟通道通常仍从扬声器外放）· **附加**（抓全部应用并逐会话静音原声，处理声走普通媒体流，耳机/蓝牙正常，免 Shizuku）· **Shizuku**（只处理勾选应用并逐会话静音原声，Shizuku 仅用于按应用附加与一次性授权）· **系统全局**（DynamicsProcessing 就地处理）。方案见 [`docs/20-执行/Android Rootless附加模式方案-2026-12-31.md`](docs/20-执行/Android Rootless附加模式方案-2026-12-31.md)。
+Android Rootless 四模式（`audio_modes.dart`，设置页磁贴顺序）：**附加**（抓全部应用并逐会话静音原声，处理声走普通媒体流，耳机/蓝牙正常，免 Shizuku）· **普通独占**（媒体压零 + 通知/闹钟流输出；连接耳机时闹钟通道通常仍从扬声器外放）· **Shizuku**（只处理勾选应用并逐会话静音原声，Shizuku 仅用于按应用附加与一次性授权）· **系统全局**（DynamicsProcessing 就地处理）。方案见 [`docs/20-执行/Android Rootless附加模式方案-2026-12-31.md`](docs/20-执行/Android Rootless附加模式方案-2026-12-31.md)。APK 内置资源包携带 MilkDrop 预设（110 个）、全部 LiveProg 脚本（47 个）、core tier 轻量卷积 IR（32 条）与插件许可文本，另带 449 个 VDC 耳机校正（addon 包）；资源包版本 5。
 
 ## 音频链路
 

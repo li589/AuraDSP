@@ -85,7 +85,7 @@ void main() {
     ctrl.dispose();
   });
 
-  testWidgets('滤波器数量超过生成器上限：禁用 Apply 并显示 256KB 提示', (tester) async {
+  testWidgets('滤波器数量超过生成器上限：禁用 Apply 并显示 1MB 提示', (tester) async {
     final lines = [
       "Preamp: 0 dB",
       for (var i = 1; i <= 2050; i++)
@@ -93,7 +93,7 @@ void main() {
     ];
     await _openDialog(tester, lines.join('\n'));
 
-    expect(find.textContaining('256 KB'), findsOneWidget);
+    expect(find.textContaining('1 MB'), findsOneWidget);
     final apply = tester.widget<ElevatedButton>(
       find.ancestor(
         of: find.text('填入编辑器'),
@@ -101,7 +101,51 @@ void main() {
       ),
     );
     expect(apply.onPressed, isNull,
-        reason: '超过 256KiB/滤波器数量上限时不得允许 Apply');
+        reason: '超过 1MiB/滤波器数量上限时不得允许 Apply');
+  });
+
+
+  testWidgets('示例按钮在左下与导入按钮同行左对齐；清理按钮为扫帚且与滤波器顶栏同行右对齐',
+      (tester) async {
+    const custom = 'Filter 1: ON PK Fc 1000 Hz Gain 1 dB Q 1.41\n';
+    await _openDialog(tester, custom);
+
+    final example = find.text('示例');
+    final importBtn = find.text('导入APO文件');
+    expect(example, findsOneWidget);
+    expect(importBtn, findsOneWidget);
+    final exRect = tester.getRect(example);
+    final imRect = tester.getRect(importBtn);
+    expect((exRect.center.dy - imRect.center.dy).abs(), lessThan(8),
+        reason: '示例与导入APO文件必须同行');
+    expect(exRect.left, lessThan(imRect.left),
+        reason: '示例按钮位于导入按钮左侧（左下角左对齐）');
+    final inputRect = tester.getRect(find.byType(TextField));
+    expect(exRect.left - inputRect.left, lessThan(36),
+        reason: '示例按钮靠左对齐对话框内容左缘');
+
+    final clearFinder = find.byIcon(Icons.cleaning_services_rounded);
+    expect(clearFinder, findsOneWidget, reason: '清空按钮应使用扫帚清理图标');
+    expect(find.byIcon(Icons.clear_rounded), findsNothing,
+        reason: '不再使用叉号图标');
+    final clearRect = tester.getRect(clearFinder);
+    final filtersRect = tester.getRect(find.textContaining('检测到'));
+    expect((clearRect.center.dy - filtersRect.center.dy).abs(), lessThan(10),
+        reason: '清理按钮与“检测到 x 个滤波器”顶栏同行');
+    expect(clearRect.center.dx, greaterThan(filtersRect.center.dx),
+        reason: '清理按钮靠右');
+    expect(inputRect.right - clearRect.center.dx, lessThan(36),
+        reason: '清理按钮与状态条右缘对齐');
+    final icon = tester.widget<Icon>(clearFinder);
+    expect(icon.size, lessThanOrEqualTo(14), reason: '图标尺寸缩小');
+
+    // 点击示例按钮：有用户内容时先确认，确认后恢复示例文本。
+    await tester.tap(example);
+    await tester.pumpAndSettle();
+    expect(find.text('清空输入？'), findsOneWidget);
+    await tester.tap(find.text('确认'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Preamp: -4.5 dB'), findsOneWidget);
   });
 
   testWidgets('L-40 点击错误行：错误行获焦并滚入输入框视口', (tester) async {

@@ -88,6 +88,7 @@ def main():
     exclusive = read(os.path.join(KOTLIN, "ExclusiveAudio.kt"))
     shizuku_bridge = read(os.path.join(KOTLIN, "ShizukuBridge.kt"))
     session_dump = read(os.path.join(KOTLIN, "SessionDump.kt"))
+    root_bridge = read(os.path.join(KOTLIN, "RootEffectBridge.kt"))
     session_parser = read(os.path.join(
         APP, "android", "daemon", "src", "com", "auradsp", "watch", "SessionParser.java"))
     shizuku_port = read(os.path.join(LIB, "platform", "port", "shizuku.dart"))
@@ -594,6 +595,32 @@ def main():
         and "USAGE_MEDIA" in session_dump,
     )
     check(
+        "SessionDump 第 9 轮：dumpsys audio 兜底（ServiceManager audio + AudioPlaybackConfiguration + parseMerged）",
+        "fun dumpAudioDirect" in session_dump
+        and '"audio"' in session_dump
+        and "FileDescriptor::class.java" in session_dump
+        and "fun hasAudioServiceSection" in session_dump
+        and "AudioPlaybackConfiguration" in session_dump
+        and "fun parseMerged" in session_dump
+        and "sessionId" in session_dump,
+    )
+    check(
+        "SessionMuteManager 第 9 轮：policy+audio 合并加载，空会话释放残留",
+        "loadDumps" in session_mute
+        and "dumpAudioDirect" in session_mute
+        and "dumpAudioService" in session_mute
+        and "SessionDump.parseMerged" in session_mute
+        and "hasAudioServiceSection" in session_mute
+        and "ShizukuBridge.dumpAudioService()" in session_mute,
+    )
+    check(
+        "Root/Shizuku 会话入口第 9 轮：audio dump 兜底",
+        "SessionDump.parseMerged(policy, audio" in root_bridge
+        and "dumpsys audio" in root_bridge
+        and "SessionDump.parseMerged(policy, audio" in activity
+        and "ShizukuBridge.dumpAudioService()" in activity,
+    )
+    check(
         "HiddenApiExempt 累计豁免 + 双重反射（setHiddenApiExemptions 不被后调用冲掉）",
         "object HiddenApiExempt" in hidden_api
         and "LinkedHashSet<String>" in hidden_api
@@ -650,6 +677,68 @@ def main():
         "只处理勾选的应用并静音原声" in l10n_zh
         and "逐会话静音原声" in l10n_zh
         and "per-app 真替换留给 Root 增强" not in l10n_zh,
+    )
+
+    # 15. A-05 第 9 轮：会话列表应用图标（仅获得「获取应用列表」权限时加载）
+    app_icon_kt = read(os.path.join(KOTLIN, "AppIconBridge.kt"))
+    app_icon_port = read(os.path.join(LIB, "platform", "port", "app_icon.dart"))
+    app_icon_impl = read(os.path.join(
+        LIB, "platform", "android", "app_icon_port_impl.dart"))
+    adapters = read(os.path.join(LIB, "platform", "adapters.dart"))
+    state_main = read(os.path.join(LIB, "core", "state.dart"))
+    state_android_src = read(os.path.join(
+        LIB, "core", "state", "state_audio_android.dart"))
+    settings_ui = read(os.path.join(
+        LIB, "features", "settings", "settings_audio_tab.dart"))
+    check(
+        "Manifest 声明 com.android.permission.GET_INSTALLED_APPS（tools:ignore 标注）",
+        'com.android.permission.GET_INSTALLED_APPS' in manifest
+        and 'tools:ignore="ProtectedPermissions"' in manifest
+        and 'android.intent.category.LAUNCHER' in manifest,
+    )
+    check(
+        "AppIconBridge：权限可用/已授予/96px PNG Base64，无权限返回空 map",
+        "object AppIconBridge" in app_icon_kt
+        and "com.android.permission.GET_INSTALLED_APPS" in app_icon_kt
+        and "fun permissionAvailable" in app_icon_kt
+        and "fun permissionGranted" in app_icon_kt
+        and "fun icons(" in app_icon_kt
+        and "Base64.encodeToString" in app_icon_kt
+        and "if (!permissionGranted(context)) return emptyMap()" in app_icon_kt,
+    )
+    check(
+        "MainActivity root_effect 通道：appListPermission/requestAppListPermission/appIcons + REQ_APP_LIST",
+        '"appListPermission"' in activity
+        and '"requestAppListPermission"' in activity
+        and '"appIcons"' in activity
+        and "REQ_APP_LIST" in activity
+        and "AppIconBridge.icons" in activity
+        and "pendingAppListPermission" in activity,
+    )
+    check(
+        "Dart AppIconPort + Android 实现 + adapters/main 注入 + AppModel 权限门控",
+        "abstract class AppIconPort" in app_icon_port
+        and "class NullAppIconPort" in app_icon_port
+        and "AndroidAppIconPort" in app_icon_impl
+        and "com.auradsp/root_effect" in app_icon_impl
+        and "appListPermission" in app_icon_impl
+        and "appIcons" in app_icon_impl
+        and "appIcon:" in adapters
+        and "appIcon: adapters.appIcon" in read(os.path.join(LIB, "main.dart"))
+        and "final AppIconPort appIcon;" in state_main
+        and "Map<String, Uint8List> appIcons" in state_main
+        and "refreshAppIconPermission" in state_android_src
+        and "refreshAppIconsForSessions" in state_android_src
+        and "requestAppListPermission" in state_android_src,
+    )
+    check(
+        "会话列表 UI：仅已取到图标时渲染 Image.memory，未授权显示授权 chip",
+        "_sessionAppIcon" in settings_ui
+        and "Image.memory" in settings_ui
+        and "model.appIcons[" in settings_ui
+        and "_appListPermissionChip" in settings_ui
+        and "model.appListPermissionAvailable" in settings_ui
+        and "model.requestAppListPermission()" in settings_ui,
     )
 
     check("全部被读源文件存在且非空（缺失不回空串假绿）",

@@ -6,6 +6,8 @@
 // （Linux / PulseAudio simple API，S3 起）；macOS 实现随新平台补入。
 import 'dart:typed_data';
 
+import '../isolate/block_resampler.dart';
+
 abstract class AudioOut {
   bool get started;
 
@@ -41,8 +43,8 @@ abstract class AudioOut {
 /// 主输出——镜像时钟跟随主管线，写不进（缓冲不足）整块跳过、
 /// 写失败即摘除镜像并经 [onMirrorError] 上报一次，永不反噬
 /// 主路。镜像的格式适配由其自身 write 承担（与主输出同口径）；
-/// 采样率与主输出不一致的镜像在构造侧就应被拒绝（变速不可接受），
-/// 本类只按同率前提工作。
+/// 采样率与主输出不一致时在本类内按主路时钟线性重采样到镜像设备率
+/// （第 9 轮：VAIO 输出 + 镜像设备默认 44.1k 时镜像不再被拒绝）。
 final class MirrorAudioOut implements AudioOut {
   MirrorAudioOut(this.primary, this.mirror,
       {this._onMirrorError});
@@ -50,6 +52,9 @@ final class MirrorAudioOut implements AudioOut {
   final AudioOut primary;
   AudioOut? mirror;
   final void Function(Object e, StackTrace st)? _onMirrorError;
+  final BlockResampler _resampler = BlockResampler();
+  Float32List _resampleBuf = Float32List(0);
+  int _rateAcc = 0;
 
   @override
   bool get started => primary.started;
@@ -96,9 +101,34 @@ final class MirrorAudioOut implements AudioOut {
     final m = mirror;
     if (m == null || !m.started) return;
     try {
+      var outSrc = src;
+      var outFrames = frames;
+      if (m.sampleRate != primary.sampleRate &&
+          primary.sampleRate > 0 &&
+          m.sampleRate > 0) {
+        _rateAcc += frames * m.sampleRate;
+        outFrames = _rateAcc ~/ primary.sampleRate;
+        _rateAcc -= outFrames * primary.sampleRate;
+        if (outFrames <= 0) return;
+        final need = outFrames * srcCh;
+        if (_resampleBuf.length < need) {
+          _resampleBuf = Float32List(need);
+        }
+        outFrames = _resampler.process(
+          src,
+          frames,
+          primary.sampleRate,
+          m.sampleRate,
+          srcCh,
+          _resampleBuf,
+          outFrames,
+        );
+        if (outFrames <= 0) return;
+        outSrc = _resampleBuf;
+      }
       // 镜像缓冲不足整块跳过：镜像只许迟到、不许拖住主路节拍。
-      if (m.bufferFrames - m.currentPadding() < frames) return;
-      m.write(src, frames: frames, srcCh: srcCh);
+      if (m.bufferFrames - m.currentPadding() < outFrames) return;
+      m.write(outSrc, frames: outFrames, srcCh: srcCh);
     } catch (e, st) {
       // 镜像设备失效：摘除并上报一次，后续块不再重试。
       mirror = null;

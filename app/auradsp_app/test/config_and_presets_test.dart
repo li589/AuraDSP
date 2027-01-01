@@ -2548,9 +2548,9 @@ void main() {
       final srcNoWs = src.replaceAll(RegExp(r'\s+'), '');
       expect(
           srcNoWs.contains(
-              "AuraDspLib.getString(p,h,'liveprog.code',256*1024,)"),
+              "AuraDspLib.getString(p,h,'liveprog.code',1024*1024,)"),
           isTrue,
-          reason: 'liveprog.code 回读（cap 256 KiB，与 set 上限一致）');
+          reason: 'liveprog.code 回读（cap 1 MiB，与 set 上限一致）');
       expect(
           srcNoWs.contains(
               "AuraDspLib.getString(p,h,'arbmag.string',256*1024,)"),

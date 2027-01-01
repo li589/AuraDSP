@@ -38,7 +38,7 @@ class _McInstance {
 /// EEL2 脚本生成器
 class RbjBiquadGenerator {
   /// 引擎 liveprog.code / liveprog.mc 的硬上限（字节）。
-  static const int maxOutputBytes = 256 * 1024;
+  static const int maxOutputBytes = 1024 * 1024;
 
   /// 单次生成的滤波器数量上限：先挡住 UI isolate 上不可能的巨型配置，
   /// 再按最终生成物字节数做权威闸门。

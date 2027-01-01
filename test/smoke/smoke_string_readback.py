@@ -42,6 +42,8 @@ dll.auradsp_get_param.restype = ctypes.c_int
 dll.auradsp_get_param.argtypes = [ctypes.c_void_p, ctypes.c_char_p,
                                   ctypes.c_void_p, ctypes.c_uint32]
 dll.auradsp_destroy.argtypes = [ctypes.c_void_p]
+dll.auradsp_last_error.restype = ctypes.c_char_p
+dll.auradsp_last_error.argtypes = [ctypes.c_void_p]
 
 E_PARAM = -1
 
@@ -78,8 +80,37 @@ check('arbmag.string roundtrip byte-exact', rc == 0 and s == arb_text.encode(), 
 lp_text = '@init\ndbg = 1;\n@sample\nspl0 *= slider1;\n'
 rc = set_str('liveprog.code', lp_text)
 check('set liveprog.code', rc == 0, 'rc=%d' % rc)
-rc, s = get_str('liveprog.code', 256 * 1024)
+rc, s = get_str('liveprog.code', 1024 * 1024)
 check('liveprog.code roundtrip byte-exact', rc == 0 and s == lp_text.encode(), 'rc=%d s=%r' % (rc, s))
+
+# 2b. 大脚本（W-08）：>256KiB 夹具可编译/回读逐字节一致；上限 1MiB，超限拒绝。
+import pathlib
+_large_path = pathlib.Path(ROOT) / 'test' / 'data' / 'large_eel_test.eel'
+if _large_path.exists():
+    large = _large_path.read_bytes()
+    check('large fixture exceeds 256KiB', len(large) > 256 * 1024, 'len=%d' % len(large))
+    rc = dll.auradsp_set_param(h, b'liveprog.code', large, len(large))
+    check('set large liveprog.code (<=1MiB) accepted', rc == 0, 'rc=%d' % rc)
+    if rc == 0:
+        st = ctypes.c_int32()
+        dll.auradsp_get_param(h, b'liveprog.status', ctypes.byref(st), 4)
+        check('large liveprog.code compiles (status=1)', st.value == 1, 'status=%d' % st.value)
+        rc2, back = get_str('liveprog.code', 1024 * 1024 + 1)
+        check('large liveprog.code roundtrip byte-exact',
+              rc2 == 0 and back == large, 'rc=%d len=%d' % (rc2, len(back)))
+    nl = bytes([10])
+    exact = b'@init' + nl + b'@sample' + nl + b' ' * (1024 * 1024 - 14)
+    rc = dll.auradsp_set_param(h, b'liveprog.code', exact, len(exact))
+    check('liveprog.code exactly 1MiB accepted', rc == 0,
+          'rc=%d err=%r' % (rc, dll.auradsp_last_error(h)))
+    over = exact + b' '
+    rc = dll.auradsp_set_param(h, b'liveprog.code', over, len(over))
+    err = dll.auradsp_last_error(h)
+    check('liveprog.code >1MiB rejected with invalid length',
+          rc == E_PARAM and b'invalid length' in err, 'rc=%d err=%r' % (rc, err))
+    # 恢复小脚本，后续覆盖/回读用例基于已知内容。
+    rc = set_str('liveprog.code', lp_text)
+    check('restore small liveprog.code after large test', rc == 0, 'rc=%d' % rc)
 
 # 3. 重复 set 覆盖旧副本
 eq_text2 = '50:-2;500:0;15000:2'

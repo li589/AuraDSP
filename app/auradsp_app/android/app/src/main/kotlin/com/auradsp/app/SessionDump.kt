@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.util.Log
+import java.io.FileDescriptor
 import java.io.FileInputStream
 import java.io.InputStreamReader
 
@@ -20,6 +21,14 @@ import java.io.InputStreamReader
  *
  * 另解析 `allowPlaybackCapture=..., packageName=...` 日志段：被应用自己
  * 声明禁止捕获（ALLOW_CAPTURE_BY_NONE）的包在 UI 里要如实标注。
+ *
+ * A-02 第 9 轮真机：Android 13（API 33）的 `media.audio_policy` 不再输出
+ * Players/AudioTrack Clients 段（`dumpsys media.audio_policy` 完全没有
+ * 会话块），活跃播放会话只在 `dumpsys audio`（AudioService）的
+ * `PlaybackActivityMonitor` `players:` 里以 `AudioPlaybackConfiguration`
+ * 行出现（带 `u/pid:uid/pid ... usage=... content=... sessionId:N`）。
+ * 因此会话发现合并两份 dump：audio_policy 提供旧设备播放器段与捕获白名单，
+ * audio 提供现代设备活跃播放器；两者任一有效即视为查询成功。
  *
  * AND-20（2026-12-29）：与守护进程 SessionParser 同口径，排除自身 uid
  * 与 audioserver（1047）。
@@ -47,23 +56,33 @@ object SessionDump {
     private val playerSectionRegex = Regex(
         """(?i)(?:\bPlayers\b|AudioTrack\s+clients?\b)""",
     )
+    private val audioServiceSectionRegex = Regex(
+        """PlaybackActivityMonitor\s+dump\s+time|AudioPlaybackConfiguration\b""",
+    )
     private val sessionRegex = Regex(
         """Session Id:\s*(\d+)\s+UID:\s*(\d+)$BLOCK_BODY Attributes:$BLOCK_BODY Content type:\s*(\w+)\s*Usage:\s*(\w+)""",
     )
     private val sessionRegex33 = Regex(
         """Session ID:\s*(\d+);\s*(?:uid|UID)\s*(\d+);?$BLOCK_BODY Attributes:$BLOCK_BODY Content type:\s*(\w+)\s*Usage:\s*(\w+)""",
     )
+    private val audioServicePlayerRegex = Regex(
+        """AudioPlaybackConfiguration\b[^\r\n]*?\bu(?:id)?/pid:(\d+)/(\d+)\b[^\r\n]*?\busage=(\w+)[^\r\n]*?\bcontent=(\w+)[^\r\n]*?\bsessionId:(\d+)""",
+    )
     private val captureAllowedRegex = Regex(
-        """allowPlaybackCapture=(\S+)(?:\s*,).+packageName=(\S+)""",
+        """allowPlaybackCapture=(\S+)(?:\s*,)[^\r\n]*?packageName=(\S+)""",
     )
 
     /** 输出是否含播放器段（新旧段头都认；无特征段视为查询失败）。 */
     fun hasPlayerSection(dump: String): Boolean =
         playerSectionRegex.containsMatchIn(dump)
 
+    /** 输出是否含 AudioService 播放活动段（dumpsys audio 特征）。 */
+    fun hasAudioServiceSection(dump: String): Boolean =
+        audioServiceSectionRegex.containsMatchIn(dump)
+
     /**
      * 当前应用是否持有 DUMP 权限。Rootless 附加模式 / Shizuku 模式用它
-     * 直接向 audio_policy 取会话表（无需 Shizuku 服务在跑）；权限可经
+     * 直接向 audio_policy/audio 取会话表（无需 Shizuku 服务在跑）；权限可经
      * 一次性 `adb shell pm grant` 或 Shizuku 的 `grantSelf` 获得。
      */
     fun hasDumpPermission(context: Context): Boolean = try {
@@ -78,7 +97,17 @@ object SessionDump {
      * 与 RootlessJamesDSP 的 DumpUtils 同路径：ServiceManager.getService
      * 拿 binder，dumpAsync 写进管道再读取。失败/无权限返回 null。
      */
-    fun dumpDirect(context: Context): String? {
+    fun dumpDirect(context: Context): String? =
+        dumpServiceDirect(context, "media.audio_policy")
+
+    /**
+     * 直接 binder dump `audio`（AudioService，需要 DUMP 权限）。
+     * Android 13+ 的活跃播放会话只在这里的 PlaybackActivityMonitor 段。
+     */
+    fun dumpAudioDirect(context: Context): String? =
+        dumpServiceDirect(context, "audio")
+
+    private fun dumpServiceDirect(context: Context, serviceName: String): String? {
         if (!hasDumpPermission(context)) return null
         HiddenApiExempt.ensure(
             "Landroid/os/ServiceManager;",
@@ -92,16 +121,16 @@ object SessionDump {
                 "getService",
                 String::class.java,
             )
-            val binder = getService.invoke(null, "media.audio_policy") as? IBinder
+            val binder = getService.invoke(null, serviceName) as? IBinder
                 ?: return null
             val pipe = ParcelFileDescriptor.createPipe()
             readPipe = pipe[0]
             writePipe = pipe[1]
-            val fd = writePipe.fileDescriptor
+            val fd: FileDescriptor = writePipe.fileDescriptor
             val dumpAsync = try {
                 IBinder::class.java.getMethod(
                     "dumpAsync",
-                    Int::class.javaPrimitiveType,
+                    FileDescriptor::class.java,
                     Array<String>::class.java,
                 )
             } catch (_: Throwable) {
@@ -112,7 +141,7 @@ object SessionDump {
             } else {
                 IBinder::class.java.getMethod(
                     "dump",
-                    Int::class.javaPrimitiveType,
+                    FileDescriptor::class.java,
                     Array<String>::class.java,
                 ).invoke(binder, fd, emptyArray<String>())
             }
@@ -125,7 +154,7 @@ object SessionDump {
             fis.close()
             return dump
         } catch (t: Throwable) {
-            Log.w("AuraDSP", "direct audio_policy dump failed: ${t.message}")
+            Log.w("AuraDSP", "direct $serviceName dump failed: ${t.message}")
             return null
         } finally {
             runCatching { writePipe?.close() }
@@ -141,18 +170,22 @@ object SessionDump {
             u.contains("USAGE_GAME")
     }
 
-    /**
-     * [pkgOfUid] 把 uid 解析成包名（PackageManager 查询）；查不到回退 uid 串。
-     * 自身 uid 的会话被过滤（我们的处理音输出不该出现在"当前出声应用"里）。
-     */
-    fun parse(dump: String, selfUid: Int, pkgOfUid: (Int) -> String?): List<Entry> {
+    private fun parseCaptureAllowed(dump: String): HashMap<String, Boolean> {
         val allowedByPkg = HashMap<String, Boolean>()
         captureAllowedRegex.findAll(dump).forEach { m ->
             val allowed = m.groupValues[1].trim().lowercase() == "true"
             val pkg = m.groupValues[2].removePrefix("shared:")
             allowedByPkg[pkg] = allowed
         }
+        return allowedByPkg
+    }
 
+    private fun parsePolicyEntries(
+        dump: String,
+        selfUid: Int,
+        allowedByPkg: Map<String, Boolean>,
+        pkgOfUid: (Int) -> String?,
+    ): List<Entry> {
         // 两代格式各自匹配后合并：同一份 dump 可能同时含两代块（系统升级
         // 后的日志/混合输出），不能因为 29 式先命中就丢掉全部 33 式条目。
         // 同 session id 由 bySession 覆盖去重。
@@ -175,6 +208,71 @@ object SessionDump {
                 contentType = contentType,
                 captureAllowed = allowedByPkg[pkg] ?: true,
             )
+        }
+        return bySession.values.toList()
+    }
+
+    private fun parseAudioServiceEntries(
+        dump: String,
+        selfUid: Int,
+        allowedByPkg: Map<String, Boolean>,
+        pkgOfUid: (Int) -> String?,
+    ): List<Entry> {
+        val bySession = LinkedHashMap<Int, Entry>()
+        for (m in audioServicePlayerRegex.findAll(dump)) {
+            val uid = m.groupValues[1].toIntOrNull() ?: continue
+            val usage = m.groupValues[3]
+            val contentType = m.groupValues[4]
+            val sid = m.groupValues[5].toIntOrNull() ?: continue
+            if (sid <= 0) continue
+            if (uid == selfUid || uid == AID_AUDIOSERVER) continue
+            val pkg = pkgOfUid(uid) ?: uid.toString()
+            bySession[sid] = Entry(
+                sessionId = sid,
+                uid = uid,
+                packageName = pkg,
+                usage = usage,
+                contentType = contentType,
+                captureAllowed = allowedByPkg[pkg] ?: true,
+            )
+        }
+        return bySession.values.toList()
+    }
+
+    /**
+     * [pkgOfUid] 把 uid 解析成包名（PackageManager 查询）；查不到回退 uid 串。
+     * 自身 uid 的会话被过滤（我们的处理音输出不该出现在"当前出声应用"里）。
+     */
+    fun parse(dump: String, selfUid: Int, pkgOfUid: (Int) -> String?): List<Entry> {
+        val allowedByPkg = parseCaptureAllowed(dump)
+        return parsePolicyEntries(dump, selfUid, allowedByPkg, pkgOfUid)
+    }
+
+    /**
+     * 合并 audio_policy 与 audio 两份 dump：旧设备/模拟器从 policy 播放器段
+     * 取会话，Android 13+ 从 AudioService 的 PlaybackActivityMonitor 取；
+     * 捕获白名单两份都收。policyDump/audioDump 均可为 null（只解析有效源）。
+     */
+    fun parseMerged(
+        policyDump: String?,
+        audioDump: String?,
+        selfUid: Int,
+        pkgOfUid: (Int) -> String?,
+    ): List<Entry> {
+        val allowedByPkg = HashMap<String, Boolean>()
+        if (policyDump != null) allowedByPkg.putAll(parseCaptureAllowed(policyDump))
+        if (audioDump != null) allowedByPkg.putAll(parseCaptureAllowed(audioDump))
+
+        val bySession = LinkedHashMap<Int, Entry>()
+        if (policyDump != null && hasPlayerSection(policyDump)) {
+            for (e in parsePolicyEntries(policyDump, selfUid, allowedByPkg, pkgOfUid)) {
+                bySession[e.sessionId] = e
+            }
+        }
+        if (audioDump != null && hasAudioServiceSection(audioDump)) {
+            for (e in parseAudioServiceEntries(audioDump, selfUid, allowedByPkg, pkgOfUid)) {
+                bySession.putIfAbsent(e.sessionId, e)
+            }
         }
         return bySession.values.toList()
     }

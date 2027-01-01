@@ -432,9 +432,16 @@ inline void DecayGrpPeak(PumpCtx* c, int g, long n, double seconds) {
 
 // 测试信号填充（RT-safe：纯数学，无分配无锁；与 Dart FileSource/ToneSource/PinkSource 同构）。
 // 用户语义：测试源启动即静音主通道输入，本函数输出替代 VB 输入进同一条 DSP 链。
-// FillTestSignalN：dst 为 ch 声道交织。kind1/2 源写 ch0/1（其余补零）；
-// kind3 按 testFileCh→ch 复制（不足补零）。ch==2 即原 FillTestSignal 逐字节同义。
-inline void FillTestSignalN(PumpCtx* c, float* dst, long n, int ch) {
+// FillTestSignalNMap：dst 为 ch 声道交织。kind1/2 源写 ch0/1（其余补零）；
+// kind3 按 testFileCh 源声道适配到 ch：
+//   - chanMode==1（离散）：chmap_gather_discrete 按布局位置取声道，不折叠；
+//   - chanMode==0（矩阵）：chmap_fold_frame 按扬声器身份折叠（LFE 丢弃）；
+//   - 源/目标同宽走直拷（逐样本插值，零布局转换开销）。
+// 第 9 轮 owner 反馈：7.1 测试文件在 2ch 矩阵引擎下必须折叠成
+// FL/FR/FL+FR/静音(LFE)/FL/FR/FL/FR，旧实现只拷前 min(ch,srcCh) 声道
+// 导致 C/LFE/SL/SR/BL/BR 全丢。
+inline void FillTestSignalNMap(PumpCtx* c, float* dst, long n, int ch,
+                               int chanMode) {
     if (ch <= 0) return;
     const double sr = c->sr > 0 ? (double)c->sr : 48000.0;
     const long kind = c->testKind;  // 单次读，快照
@@ -487,7 +494,7 @@ inline void FillTestSignalN(PumpCtx* c, float* dst, long n, int ch) {
         const double ratio = (double)c->testRate / sr;
         const uint64_t total = c->testFrames;
         const int srcCh = (c->testFileCh >= 1 && c->testFileCh <= 8) ? c->testFileCh : 2;
-        const int copy = (ch < srcCh) ? ch : srcCh;
+        const bool direct = (srcCh == ch);
         for (long i = 0; i < n; ++i) {
             if (c->testPos >= (double)(total - 1)) c->testPos = 0.0;
             const uint64_t i0 = (uint64_t)c->testPos;
@@ -497,9 +504,19 @@ inline void FillTestSignalN(PumpCtx* c, float* dst, long n, int ch) {
             const float* a = c->testFile + (size_t)i0 * (size_t)srcCh;
             const float* b = c->testFile + (size_t)i1 * (size_t)srcCh;
             float* f = dst + (size_t)i * (size_t)ch;
-            for (int k = 0; k < copy; ++k)
-                f[k] = (float)(a[k] * (1.0 - frac) + b[k] * frac);
-            for (int k = copy; k < ch; ++k) f[k] = 0.0f;
+            if (direct) {
+                for (int k = 0; k < ch; ++k)
+                    f[k] = (float)(a[k] * (1.0 - frac) + b[k] * frac);
+            } else {
+                float srcFrame[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+                for (int k = 0; k < srcCh && k < 8; ++k)
+                    srcFrame[k] = (float)(a[k] * (1.0 - frac) + b[k] * frac);
+                if (chanMode == 1) {
+                    chmap_gather_discrete(srcFrame, srcCh, f, ch, 1);
+                } else {
+                    chmap_fold_frame(srcFrame, srcCh, f, ch);
+                }
+            }
             c->testPos += ratio;
         }
     } else {
@@ -508,6 +525,10 @@ inline void FillTestSignalN(PumpCtx* c, float* dst, long n, int ch) {
             for (int k = 0; k < ch; ++k) f[k] = 0.0f;
         }
     }
+}
+
+inline void FillTestSignalN(PumpCtx* c, float* dst, long n, int ch) {
+    FillTestSignalNMap(c, dst, n, ch, 0);
 }
 
 inline void FillTestSignal(PumpCtx* c, float* dst, long n) {
@@ -834,12 +855,12 @@ inline void ProcessGroupVm(PumpCtx* c, VbAudioBuffer* ab, int g, long n,
                 }
             }
             if (testKind != 0 && !testReady) {
-                // 测试信号仍按 stereo 生成到 FL/FR；其余置零。
-                FillTestSignalN(c, sIn, n, procCh);
+                // 测试文件按引擎模式适配到 procCh（矩阵折叠/离散取位）。
+                FillTestSignalNMap(c, sIn, n, procCh, (int)chanMode);
             }
         } else if (testKind != 0) {
             // 测试注入：静音主通道 VB 输入，测试信号进同一条 DSP 链。
-            if (!testReady) FillTestSignal(c, sIn, n);
+            if (!testReady) FillTestSignalNMap(c, sIn, n, 2, (int)chanMode);
         } else if (chanMode == 0) {
             // 矩阵 8→2 折叠 gather（第四十七轮 S2；LFE 不入
             // 折）：旧实现立体声档只取 FL/FR，高声道内容在进
@@ -1192,7 +1213,7 @@ inline long OnVbCallback(void* lpUser, long cmd, void* lpData, long /*nnn*/) {
                     continue;
                 if (!c->eng[g] || (mask & (1L << g)) == 0) continue;
                 float* sIn = c->scratchInG[g];
-                FillTestSignalN(c, sIn, n, procCh);
+                FillTestSignalNMap(c, sIn, n, procCh, (int)chanMode);
                 testRdy |= (1L << g);
             }
         }

@@ -60,13 +60,16 @@
 // v4（2026-12-27，RV27-B-05）：字符串槽扩到引擎上限（arbmag/liveprog/
 // liveprogmc 各 256KiB，其余 4KiB），参数块扩到 1MiB；消除超限静默
 // 截断。版本全等拒绝 v3 及更旧块，旧 App/驱动组合安全降级为默认参数。
+// v5（2027-01-01，W-08）：liveprog.code / liveprogmc.code 引擎上限提到
+// 1MiB（支持 20 万字符以上大脚本），两槽扩到 1MiB，参数块扩到 4MiB；
+// 其余槽与载荷区不变，版本全等拒绝 v4 及更旧块。
 // bypass 独立成字段（不经参数串）。mute 同为独立字段（r61 验收
 // 修复）：App 在 ASIO 模式内关链路总闸时置 1，驱动泵整体静音——
 // 与 bypass 分工（bypass 是处理直通，mute 是无声）。
 #define ASIO_DRIVER_PARAMS_NAME L"Local\\AuraDSP_AsioDriverParams"
 #define ASIO_DRIVER_PARAMS_MAGIC 0x50444141u  // 'AADP'
-#define ASIO_DRIVER_PARAMS_VERSION 4u
-#define ASIO_DRIVER_PARAMS_BYTES 1048576u
+#define ASIO_DRIVER_PARAMS_VERSION 5u
+#define ASIO_DRIVER_PARAMS_BYTES 4194304u
 #define ASIO_DRIVER_PARAMS_PAYLOAD_OFFSET 64u
 #define ASIO_DRIVER_PARAMS_PAYLOAD_CAP 8127u
 #define ASIO_DRIVER_PARAMS_STRINGS_OFFSET 8192u
@@ -79,8 +82,8 @@
 // tools/gen/asio_string_params.json 生成（与 Dart audio_isolate_asio.dart
 // 及 smoke_asio_string_params.py 同源）。容量含结尾 NUL；有效文本最长
 // cap-1 字节（UTF-8 边界截断）。RV27-B-05：全部取引擎上限——
-// eq.curve / convolver.ir.path / ddc.load 4096；arbmag.string /
-// liveprog.code / liveprogmc.code 各 262144（256KiB）。
+// eq.curve / convolver.ir.path / ddc.load 4096；arbmag.string 262144
+// （256KiB）；liveprog.code / liveprogmc.code 各 1048576（1MiB）。
 #include "AsioStringSlots.generated.h"
 
 struct AsioDriverParamsBlock {

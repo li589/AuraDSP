@@ -407,10 +407,10 @@ class AudioBridgeCore {
   /// 字符串参数回读（group0），失败返回 null。
   String? getParamStr(String id) {
     final idp = id.toNativeUtf8();
-    final buf = malloc<Uint8>(256 * 1024 + 1).cast<Utf8>();
+    final buf = malloc<Uint8>(1024 * 1024 + 1).cast<Utf8>();
     try {
-      final n = _getParamStr(idp.cast(), buf, 256 * 1024 + 1);
-      if (n <= 0 || n > 256 * 1024 + 1) return null; // 长度钳制，同上
+      final n = _getParamStr(idp.cast(), buf, 1024 * 1024 + 1);
+      if (n <= 0 || n > 1024 * 1024 + 1) return null; // 长度钳制，同上
       return buf.toDartString(length: n);
     } catch (e, st) {
       swallowThrottled(e, st, logTag);

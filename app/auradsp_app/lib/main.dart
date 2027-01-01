@@ -309,6 +309,7 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
         audioDevices: adapters.audioDevices,
         shizuku: adapters.shizuku,
         rootEffect: adapters.rootEffect,
+        appIcon: adapters.appIcon,
         systemFx: adapters.systemFx,
           testSource: adapters.testSource,
           linuxAudio: adapters.linuxAudio,

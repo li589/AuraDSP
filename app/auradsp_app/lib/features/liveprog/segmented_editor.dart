@@ -455,20 +455,29 @@ class RenderSegmentedEditor extends RenderBox {
   _SegmentBuild _buildSegments(double contentWidth) {
     final text = _controller.text;
     final errors = _controller.errorLines;
-    final runs = EelSyntaxHighlighter.buildRuns(
-      text: text,
-      baseStyle: _style,
-      isDark: _isDark,
-      errorLines: errors,
-    );
+    final allTokens = EelSyntaxHighlighter.tokenize(text);
+    final allErrorRanges =
+        EelSyntaxHighlighter.errorRangesFor(text, errors);
+    // 大脚本只保留颜色、去掉粗体/斜体：每段颜色仍全量着色，但 SkParagraph
+    // 的字体效果 run 成本高 3–10 倍，全稿字体效果会让导入/滚动排版明显卡顿。
+    final colorOnly = text.length > 128 * 1024;
     final ranges = _splitSegments(text);
     final segments = <_TextSegment>[];
     var top = 0.0;
     for (final (start, end) in ranges) {
+      final runs = EelSyntaxHighlighter.buildRunsInRange(
+        text: text,
+        start: start,
+        end: end,
+        baseStyle: _style,
+        isDark: _isDark,
+        allTokens: allTokens,
+        allErrorRanges: allErrorRanges,
+        colorOnly: colorOnly,
+      );
       final children = <InlineSpan>[];
       for (final run in runs) {
-        if (run.end <= start) continue;
-        if (run.start >= end) break;
+        if (run.end <= start || run.start >= end) continue;
         final a = math.max(run.start, start);
         final b = math.min(run.end, end);
         if (b > a) {

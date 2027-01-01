@@ -2158,7 +2158,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lpApoApply => '填入编辑器';
 
   @override
-  String get lpApoOutputTooLarge => '生成脚本超过引擎 256 KB 上限，请减少滤波器或拆分预设。';
+  String get lpApoOutputTooLarge => '生成脚本超过引擎 1 MB 上限，请减少滤波器或拆分预设。';
 
   @override
   String get lpApoPreview => '生成的 EEL2 代码预览';
@@ -5460,4 +5460,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String compBandLabel(Object n) {
     return '频段 $n';
   }
+
+  @override
+  String get androidAppListGrant => '授予「获取应用列表」权限以显示应用图标';
+
+  @override
+  String get noticeAppListPermissionGranted => '已获得应用列表权限，正在加载应用图标';
+
+  @override
+  String get noticeAppListPermissionDenied => '未获得应用列表权限，应用图标保持不显示';
 }

@@ -88,7 +88,7 @@ class _EqualizerApoDialogState extends State<EqualizerApoDialog> {
   String _generatedCode = '';
   bool _showAllIssues = false;
 
-  /// 生成物超过引擎 256KiB 上限/滤波器数量超过 UI 上限：禁用 Apply 并提示。
+  /// 生成物超过引擎 1MiB 上限/滤波器数量超过 UI 上限：禁用 Apply 并提示。
   bool _outputLimitExceeded = false;
 
   /// 不受支持的作用域指令的处理策略（APO-IMP-1 S4）——默认丢弃之后内容。
@@ -403,6 +403,14 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
     return ok == true;
   }
 
+  Future<void> _loadExample() async {
+    final l = l10nOf(context);
+    if (!await _confirmDiscardInput(l.lpApoReplaceConfirmBody)) return;
+    if (!mounted) return;
+    _inputCtrl.text = _defaultExample;
+    _recompute();
+  }
+
   Future<void> _pickFile() async {
     final l = l10nOf(context);
     final path = await AuraPathPickerDialog.show(
@@ -555,10 +563,11 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
                     borderRadius: BorderRadius.circular(AuraRadius.sm),
                     border: Border.all(color: p.hairline),
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Wrap(
+                      Expanded(
+                        child: Wrap(
                         crossAxisAlignment: WrapCrossAlignment.center,
                         spacing: AuraSpace.md,
                         runSpacing: 4,
@@ -639,34 +648,29 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
                           ),
                         ],
                       ),
-                      Wrap(
-                        alignment: WrapAlignment.end,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: AuraSpace.sm,
-                        children: [
-                          if (_inputCtrl.text == _defaultExample)
-                            Chip(
-                              label: Text(l.libApoExample),
-                              visualDensity: VisualDensity.compact,
-                            ),
-                          IconButton(
-                            tooltip: l.libClear,
-                            icon: const Icon(Icons.clear_rounded, size: 16),
-                            constraints: BoxConstraints.tightFor(
-                              width: context.touchTargetAtLeast(32),
-                              height: context.touchTargetAtLeast(32),
-                            ),
-                            onPressed: () async {
-                              if (!await _confirmDiscardInput(
-                                l.lpApoClearConfirmBody,
-                              )) {
-                                return;
-                              }
-                              _inputCtrl.clear();
-                              _recompute();
-                            },
-                          ),
-                        ],
+                      ),
+                      const SizedBox(width: AuraSpace.xs),
+                      IconButton(
+                        tooltip: l.libClear,
+                        icon: const Icon(
+                          Icons.cleaning_services_rounded,
+                          size: 14,
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                        constraints: BoxConstraints.tightFor(
+                          width: context.touchTargetAtLeast(26),
+                          height: context.touchTargetAtLeast(26),
+                        ),
+                        onPressed: () async {
+                          if (!await _confirmDiscardInput(
+                            l.lpApoClearConfirmBody,
+                          )) {
+                            return;
+                          }
+                          _inputCtrl.clear();
+                          _recompute();
+                        },
                       ),
                     ],
                   ),
@@ -1006,19 +1010,39 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
       ),
       actionsAlignment: MainAxisAlignment.spaceBetween,
       actions: [
-        OutlinedButton.icon(
-          icon: const Icon(Icons.file_open_rounded, size: 14),
-          label: Text(l.lpApoImportFile),
-          style: OutlinedButton.styleFrom(
-            foregroundColor: p.accent,
-            side: BorderSide(color: p.accent.withValues(alpha: 0.4)),
-            visualDensity: VisualDensity.compact,
-            padding: const EdgeInsets.symmetric(
-              horizontal: AuraSpace.md,
-              vertical: AuraSpace.xs,
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextButton(
+              style: TextButton.styleFrom(
+                foregroundColor: p.accent,
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AuraSpace.sm,
+                  vertical: AuraSpace.xs,
+                ),
+                minimumSize: const Size(0, 32),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              onPressed: _loadExample,
+              child: Text(l.libApoExample),
             ),
-          ),
-          onPressed: _pickFile,
+            const SizedBox(width: AuraSpace.xs),
+            OutlinedButton.icon(
+              icon: const Icon(Icons.file_open_rounded, size: 14),
+              label: Text(l.lpApoImportFile),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: p.accent,
+                side: BorderSide(color: p.accent.withValues(alpha: 0.4)),
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AuraSpace.md,
+                  vertical: AuraSpace.xs,
+                ),
+              ),
+              onPressed: _pickFile,
+            ),
+          ],
         ),
         Row(
           mainAxisSize: MainAxisSize.min,

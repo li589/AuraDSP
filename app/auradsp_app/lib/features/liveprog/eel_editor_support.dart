@@ -259,9 +259,15 @@ abstract final class EelSyntaxHighlighter {
   static ({List<EelToken> tokens, bool fontEffects}) plan(
     String text,
     List<EelToken> tokens,
+  ) =>
+      _planForLength(text.length, tokens);
+
+  static ({List<EelToken> tokens, bool fontEffects}) _planForLength(
+    int length,
+    List<EelToken> tokens,
   ) {
     if (tokens.isEmpty) return (tokens: tokens, fontEffects: true);
-    final budget = tokenBudget(text.length);
+    final budget = tokenBudget(length);
     var full = 0;
     for (final t in tokens) {
       full += _fontEffectKinds.contains(t.kind) ? kFontRunWeight : 1;
@@ -274,6 +280,26 @@ abstract final class EelSyntaxHighlighter {
       tokens: selectWithinBudget(tokens, budget),
       fontEffects: false,
     );
+  }
+
+  /// 错误行对应的全文区间（1-based 行号）。
+  static List<(int, int)> errorRangesFor(
+    String text,
+    Set<int> errorLines,
+  ) {
+    if (errorLines.isEmpty || text.isEmpty) return const [];
+    final errorRanges = <(int, int)>[];
+    var line = 1;
+    var start = 0;
+    for (var i = 0; i < text.length; i++) {
+      if (text.codeUnitAt(i) == 0x0A) {
+        if (errorLines.contains(line)) errorRanges.add((start, i + 1));
+        line++;
+        start = i + 1;
+      }
+    }
+    if (errorLines.contains(line)) errorRanges.add((start, text.length));
+    return errorRanges;
   }
 
   /// 构建平铺样式 run：每段样式 = 基础样式 ⊕ token 类别 ⊕ 错误行，
@@ -289,26 +315,90 @@ abstract final class EelSyntaxHighlighter {
     required Set<int> errorLines,
   }) {
     if (text.isEmpty) return const [];
+    final tokens = tokenize(text);
+    final errorRanges = errorRangesFor(text, errorLines);
+    return _buildRunsRange(
+      text: text,
+      baseStyle: baseStyle,
+      isDark: isDark,
+      tokens: tokens,
+      errorRanges: errorRanges,
+      start: 0,
+      end: text.length,
+      budgetLength: text.length,
+    );
+  }
 
-    // 两层互不重叠的区间，各自内部按起点排序。
-    final (:tokens, fontEffects: fontEffects) = plan(text, tokenize(text));
-
-    final errorRanges = <(int, int)>[];
-    if (errorLines.isNotEmpty) {
-      var line = 1;
-      var start = 0;
-      for (var i = 0; i < text.length; i++) {
-        if (text.codeUnitAt(i) == 0x0A) {
-          if (errorLines.contains(line)) errorRanges.add((start, i + 1));
-          line++;
-          start = i + 1;
-        }
+  /// 按区间构建 run：token 与错误行区间按段裁剪，预算按段长独立计算。
+  /// 分段编辑器每段（8KB）独立着色——大脚本仍可全量着色，同时每段只排
+  /// 一段的 run，不触发全文级排版开销。
+  static List<EelTextRun> buildRunsInRange({
+    required String text,
+    required int start,
+    required int end,
+    required TextStyle? baseStyle,
+    required bool isDark,
+    required List<EelToken> allTokens,
+    required List<(int, int)> allErrorRanges,
+    bool colorOnly = false,
+  }) {
+    if (start >= end) return const [];
+    final tokens = <EelToken>[];
+    var lo = 0, hi = allTokens.length;
+    while (lo < hi) {
+      final mid = (lo + hi) >> 1;
+      if (allTokens[mid].end <= start) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
       }
-      if (errorLines.contains(line)) errorRanges.add((start, text.length));
     }
+    for (var i = lo; i < allTokens.length; i++) {
+      final t = allTokens[i];
+      if (t.start >= end) break;
+      final a = t.start < start ? start : t.start;
+      final b = t.end > end ? end : t.end;
+      if (b > a) tokens.add(EelToken(a, b, t.kind));
+    }
+    final errorRanges = <(int, int)>[];
+    for (final r in allErrorRanges) {
+      if (r.$2 <= start) continue;
+      if (r.$1 >= end) break;
+      final a = r.$1 < start ? start : r.$1;
+      final b = r.$2 > end ? end : r.$2;
+      if (b > a) errorRanges.add((a, b));
+    }
+    return _buildRunsRange(
+      text: text,
+      baseStyle: baseStyle,
+      isDark: isDark,
+      tokens: tokens,
+      errorRanges: errorRanges,
+      start: start,
+      end: end,
+      budgetLength: end - start,
+      colorOnly: colorOnly,
+    );
+  }
 
-    if (tokens.isEmpty && errorRanges.isEmpty) {
-      return [EelTextRun(0, text.length, baseStyle)];
+  static List<EelTextRun> _buildRunsRange({
+    required String text,
+    required TextStyle? baseStyle,
+    required bool isDark,
+    required List<EelToken> tokens,
+    required List<(int, int)> errorRanges,
+    required int start,
+    required int end,
+    required int budgetLength,
+    bool colorOnly = false,
+  }) {
+    // 两层互不重叠的区间，各自内部按起点排序。
+    final planned = _planForLength(budgetLength, tokens);
+    final plannedTokens = planned.tokens;
+    final fontEffects = planned.fontEffects && !colorOnly;
+
+    if (plannedTokens.isEmpty && errorRanges.isEmpty) {
+      return [EelTextRun(start, end, baseStyle)];
     }
 
     // 语法色彩方案（UX-LIB-38：随主题明暗两套，浅色下保证对比度）。
@@ -352,9 +442,9 @@ abstract final class EelSyntaxHighlighter {
       decorationStyle: TextDecorationStyle.wavy,
     );
 
-    // 边界 = 全部区间的起止点 ∪ {0, len}；逐段用两层指针判定状态。
-    final bounds = <int>{0, text.length};
-    for (final t in tokens) {
+    // 边界 = 全部区间的起止点 ∪ {start, end}；逐段用两层指针判定状态。
+    final bounds = <int>{start, end};
+    for (final t in plannedTokens) {
       bounds
         ..add(t.start)
         ..add(t.end);
@@ -379,13 +469,13 @@ abstract final class EelSyntaxHighlighter {
       final b = cuts[i + 1];
       if (b <= a) continue;
 
-      while (ti < tokens.length && tokens[ti].end <= a) {
+      while (ti < plannedTokens.length && plannedTokens[ti].end <= a) {
         ti++;
       }
       while (ei < errorRanges.length && errorRanges[ei].$2 <= a) {
         ei++;
       }
-      final token = ti < tokens.length && tokens[ti].start <= a ? tokens[ti] : null;
+      final token = ti < plannedTokens.length && plannedTokens[ti].start <= a ? plannedTokens[ti] : null;
       final kind = token?.kind ?? 0;
       final isErr =
           ei < errorRanges.length && errorRanges[ei].$1 <= a;
@@ -541,6 +631,13 @@ class EelSyntaxTextEditingController extends TextEditingController {
         _cachedStyle == style &&
         _cachedWithComposing == withComposing) {
       return _cachedSpan!;
+    }
+    // 隐藏输入代理用透明文字样式，不需要着色：大脚本下避免再跑一遍
+    // 全文分词与 span 构建（显示层 RenderSegmentedEditor 自行分段着色）。
+    if (style?.color == Colors.transparent) {
+      final plain = TextSpan(style: style, text: textVal);
+      _cacheSpan(plain, textVal, isDark, style, withComposing);
+      return plain;
     }
     // 用 Theme.brightness（与 palette.isDark 同源）而非 paletteOf：
     // 无 Aura 扩展的嵌入场景不抛错。

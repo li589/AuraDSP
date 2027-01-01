@@ -196,11 +196,11 @@ check("string slot caps/offsets are well-formed",
       and all(o >= 8192 for o in shared_offsets)
       and all(shared_offsets[i] + shared_caps[i] <= shared_offsets[i + 1]
               for i in range(len(shared_offsets) - 1))
-      and shared_offsets[-1] + shared_caps[-1] <= 1048576,
+      and shared_offsets[-1] + shared_caps[-1] <= 4194304,
       f"caps={shared_caps}, offs={shared_offsets}")
-check("v4 string slot caps/offsets match engine limits",
-      shared_caps == [4096, 262144, 262144, 262144, 4096, 4096]
-      and shared_offsets == [8192, 12288, 274432, 536576, 798720, 802816],
+check("v5 string slot caps/offsets match engine limits",
+      shared_caps == [4096, 262144, 1048576, 1048576, 4096, 4096]
+      and shared_offsets == [8192, 12288, 274432, 1323008, 2371584, 2375680],
       f"caps={shared_caps}, offs={shared_offsets}")
 check("payload string ids and v4 string slots are disjoint",
       not (set(loader_ids or []) & set(shared_ids or [])),
@@ -272,8 +272,8 @@ check("App publisher writes v4 string slots under seqlock",
       "_packStringSlots()" in dart_asio and "packAsioStringSlot" in dart_asio
       and "_u32![8] = strPack.mask" in dart_asio
       and "_u32![9 + s] = strPack.lengths[s]" in dart_asio
-      and "_asioParamsVersion = 4" in dart_asio
-      and "_asioParamsBytes = 1048576" in dart_asio
+      and "_asioParamsVersion = 5" in dart_asio
+      and "_asioParamsBytes = 4194304" in dart_asio
       and "_asioParamsPayloadCap = 8127" in dart_asio
       and "_asioParamsStringsOffset = 8192" in dart_asio)
 

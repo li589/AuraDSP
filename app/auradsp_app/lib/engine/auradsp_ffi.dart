@@ -1402,7 +1402,7 @@ late final int Function(
   /// get_param 包装：UTF-8 字符串读回（engine_api 字符串回读，不加导出符号）。
   /// capBytes = 允许的最大字节数（不含 NUL）；引擎按 `bytes >= len+1` 校验，
   /// 超 cap 返回 E_PARAM（null），无副本返回空串。
-  /// 各 id 建议 cap：eq.curve 4 KiB、liveprog.code / arbmag.string 256 KiB。
+  /// 各 id 建议 cap：eq.curve 4 KiB、arbmag.string 256 KiB、liveprog.code 1 MiB。
   static String? getString(
       AuraDspLib lib, Pointer<Void> handle, String id, int capBytes) {
     final idp = idBytes(id);

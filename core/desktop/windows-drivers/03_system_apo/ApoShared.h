@@ -89,7 +89,9 @@ enum class SharedBlockKind { params, telemetry, heartbeat, plugins };
 // （字符串区偏移固定，新增参数不再移动），字符串 valid 位基址固定为
 // APO_VALUES_CAPACITY；槽号改由 tools/gen/apo_numeric_slots.json 显式分配。
 // 这是一次布局协议变更：旧 21 版块与新 22 版块互不兼容（双方全等比拒绝）。
-#define APO_PARAMS_VERSION 22u
+// v23（2027-01-01，W-08）：liveprog.code 字符串槽随引擎上限从 16KiB 扩到
+// 1MiB，字符串区后移、映射扩到 2MiB；版本全等门拒绝 v22 及更旧块。
+#define APO_PARAMS_VERSION 23u
 
 struct ApoParamBlockHeader {
     uint32_t magic;        // APO_PARAMS_MAGIC

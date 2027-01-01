@@ -38,15 +38,22 @@ extension AudioModesState on AppModel {
     // "模式已切、旧通道仍在处理"的双通道假象。按用户选择的目标 id
     // （归一前）判意图：非 Android 宿主的归一会在测试/桌面把 id 折回
     // 平台默认，用归一后的值判会丢掉"切去 Root"的意图。
-    final enteringRoot =
-        AndroidProcessingMode.fromId(id)?.requiresRoot ?? false;
+    final requestedAndroidMode = AndroidProcessingMode.fromId(id);
+    final enteringRoot = requestedAndroidMode?.requiresRoot ?? false;
     final enteringSystemFx =
-        AndroidProcessingMode.fromId(id) == AndroidProcessingMode.systemFx;
+        requestedAndroidMode == AndroidProcessingMode.systemFx;
+    // 第 9 轮 owner 反馈：切换处理模式自动关闭引擎（旁路 + 电源灭）。
+    // 同族内切（Root 经典 ↔ 增强）也必须释放旧效果/停守望，不能沿用
+    // 旧模式的 attached 状态让电源保持亮着。
+    final fromAndroidMode = AndroidProcessingMode.fromId(audioMode);
+    final switchingAndroidMode = fromAndroidMode != null &&
+        requestedAndroidMode != null &&
+        fromAndroidMode != requestedAndroidMode;
     // 系统全局模式的效果白名单（2026-12-04）：进入时把不可映射的效果真正
     // 关掉（UI 里它们的开关已置灰），离开时按快照恢复。快照只在进入时
     // 建立，重复点选同一模式不会重复关闭/恢复。
     final wasSystemFx = audioMode == AndroidProcessingMode.systemFx.id;
-    if (!enteringRoot) {
+    if (!enteringRoot || switchingAndroidMode) {
       if (rootEffectAttached) {
         unawaited(_detachRootEffectQuiet());
       } else {
@@ -54,7 +61,7 @@ extension AudioModesState on AppModel {
         _rootEffectOpGen++;
       }
     }
-    if (!enteringSystemFx) {
+    if (!enteringSystemFx || switchingAndroidMode) {
       if (systemFxAttached) {
         unawaited(_detachSystemFxQuiet());
       } else {
@@ -66,6 +73,7 @@ extension AudioModesState on AppModel {
         valid == 'rootless_shizuku';
     if (enteringRoot ||
         enteringSystemFx ||
+        switchingAndroidMode ||
         (enteringCaptureMode && audioMode != valid)) {
       if (captureOn || _captureStarting) {
         unawaited(_stopCaptureQuiet());
@@ -329,10 +337,12 @@ extension AudioModesState on AppModel {
   ///
   /// - sysapo：选中端点 mix 声道（未知 → 8 不钳）；
   /// - vbcallback：VB 协商声道（S3，未协商 → 8）；
-  /// - 管线 capture 链（WASAPI 入 + WASAPI 出）：min{入， 出}
-  ///   扫描声道，单侧未知取已知侧，全未知 → 8；
-  /// - 管线 vaio 链：VAIO 本体 8，上限 = 其 WASAPI 输出端点
-  ///   （vaioOutputEndpoint）扫描声道，未选/未知 → 8；
+  /// - 管线 capture 链：WASAPI 入 + WASAPI 出取 min{入，出}；
+  ///   输出轴为 VAIO 时取 min{入，VAIO 端点}（WASAPI 输出字段此时
+  ///   只是镜像目标，不参与钳制），单侧未知取已知侧，全未知 → 8；
+  /// - 管线 vaio 链：VAIO 本体 8，上限 = VAIO 端点自身格式声道；
+  ///   VAIO→WASAPI 另与 vaioOutputEndpoint 扫描声道取 min，镜像
+  ///   端点（VAIO→VAIO）不参与钳制，未扫到/未知 → 8；
   /// - 管线 asio 链：虚拟形态取驱动档位宽度（遥测活跃时以 dawCh
   ///   回读为准，见 [_asioVirtualWorkCh]），Client 形态 null
   ///   （isolate 起桥预置）；
@@ -371,24 +381,52 @@ extension AudioModesState on AppModel {
       }
       switch (chain) {
         case PipelineChain.capture:
-          final i = _scanChOf(config.pipelineInputDevice);
-          final o = _scanChOf(config.pipelineOutputDevice);
+          // 输出轴为 VAIO 时主输出是 VAIO 端点（8 宽能力，镜像可
+          // 下混），不能再拿 WASAPI 输出字段（此时是镜像目标）的
+          // 声道数钳制引擎——第 9 轮：镜像/系统默认输出为立体声时
+          // 虚拟麦克风被钳成 2ch，多声道与电平异常。
+          final i = _scanChForCapability(config.pipelineInputDevice);
+          if (config.pipelineOutput == AudioModes.outputVaio) {
+            final v = vaioRenderEndpoint?.ch ?? 0;
+            if (i != null && v > 0) return i < v ? i : v;
+            return i ?? (v > 0 ? v : 8);
+          }
+          final o = _scanChForCapability(config.pipelineOutputDevice);
           if (i != null && o != null) return i < o ? i : o;
           return i ?? o ?? 8;
         case PipelineChain.vaio:
           // 生效声道 = min{输入（VAIO 端点自身系统格式）, 输出
-          // （监听端点扫描）, 8} 再与用户设置钳（2026-12-02 user
-          // 口径补齐）：此前只取监听输出一侧，VAIO 端点被系统
-          // 设成 2 声道时能力仍报 8、引擎按 8 工作而端点只吃 2。
-          // vaioRenderEndpoint 未扫到（未装驱动）时该项不入 min。
-          final o = _scanChOf(config.vaioOutputEndpoint);
+          // （WASAPI 物理主路端点扫描）, 8} 再与用户设置钳。
+          // 输出轴为 VAIO（处理后环 + 可选镜像）时主输出仍是 VAIO，
+          // 镜像端点不参与能力钳制；vaioRenderEndpoint 未扫到（未装
+          // 驱动）时该项不入 min。
           final v = vaioRenderEndpoint?.ch ?? 0;
           var cap = 8;
-          if (o != null && o < cap) cap = o;
           if (v > 0 && v < cap) cap = v;
+          if (config.pipelineOutput != AudioModes.outputVaio) {
+            final o = _scanChOf(config.vaioOutputEndpoint);
+            if (o != null && o < cap) cap = o;
+          }
           return cap;
         case PipelineChain.asio:
           return _asioVirtualWorkCh();
+      }
+    }
+    return null;
+  }
+
+  /// 设备值（id/名/空=默认回录）对应端点扫描声道数（未知 = null）。
+  /// 空值解析为系统默认渲染端点（默认输入是回录，默认输出是渲染）。
+  int? _scanChForCapability(String value) {
+    if (value.isEmpty) {
+      for (final d in wasapiDevices) {
+        if (d.id == defaultRenderId && d.ch > 0) return d.ch;
+      }
+      return null;
+    }
+    for (final d in wasapiDevices) {
+      if (d.id == value || d.name == value) {
+        return d.ch > 0 ? d.ch : null;
       }
     }
     return null;

@@ -31,7 +31,7 @@ id，C 侧（AuraApo worker）与 Dart 侧（isolate publisher）必须共用
     上述全部序号之后——存量序号永不移位；豁免清单 EXEMPT 与
     分类完备性断言见 parse_numeric_params。
 字符串槽（定长，id 与容量在本脚本内登记，属布局契约的一部分）：
-  eq.curve 4K / arbmag.string 4K / liveprog.code 16K / graph.order 1K /
+  eq.curve 4K / arbmag.string 4K / liveprog.code 1M / graph.order 1K /
   convolver.ir.path 1K / ddc.load 1K（后两槽 v5 起追加在末尾）。
   liveprogmc.code 不入块（设计 §1 非目标）。convolver.ir.path 与
   ddc.load 本是 P4 计划书（2026-11-10）的中转专用通道，但生成器
@@ -53,7 +53,7 @@ smoke_apo_param_layout 交叉断言）：
     v8..v22 逐版追加末尾不移位，当前 418 槽（deesser.threshold@417）——逐版明细见下方
     「v8（R-G04-1）… v21（RV18-TLS-06）」注释块，勿只读本段旧摘要）
   strings 区：各槽按上表顺序紧密排列
-  映射大小：32768B（向上取整）。
+  映射大小：2MiB（v23 起 liveprog.code 槽扩到 1MiB，向上预留）。
 
 用法：python3 tools/gen/gen_apo_param_layout.py [--check]
   --check 只比对不写文件，不一致退出码 1（供 smoke 门调用）。
@@ -101,7 +101,7 @@ DYNAMIC_FLOAT_IDS = (
 STRING_SLOTS = (
     ('eq.curve', 4096),
     ('arbmag.string', 4096),
-    ('liveprog.code', 16384),
+    ('liveprog.code', 1048576),
     ('graph.order', 1024),
     # v5（2026-11-24 审查 Dart-F1）：APO 文件类中转通道（P4 计划书
     # 原定新增、漏登记至今）——路径串 1K 足够（中转副本路径短）。
@@ -111,7 +111,7 @@ STRING_SLOTS = (
 
 HEADER_BYTES = 64
 MASK_BYTES = 64
-MAPPING_BYTES = 32768
+MAPPING_BYTES = 2 * 1024 * 1024
 # v3 尾段：分端点声道覆写表（TLS-53：提为常量，layout 断言与
 # gen_c/gen_dart 共用，不再散落 8*24 魔数）
 EP_OVERRIDE_COUNT = 8
@@ -171,7 +171,7 @@ def sha16(path):
 # 布局协议变更（偏移/位基址变化），存量槽号本身不变（0..416 保持原序）。
 # 2026-12-22（L-8）：deesser.threshold 追加为 slot 417；容量预留布局不变，
 # 版本保持 22——旧消费端按 capacity 表跳过未知槽，不误用错位数据。
-PARAMS_VERSION = 22
+PARAMS_VERSION = 23
 
 CSSG_TYPE = {'kFloat': 0, 'kInt32': 1, 'kBool': 2}
 

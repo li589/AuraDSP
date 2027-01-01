@@ -4,6 +4,7 @@
 覆盖冲突检测、计数下限、路径守卫、--check 四类形态。
 """
 import importlib.util
+import io
 import json
 import os
 import sys
@@ -82,66 +83,90 @@ class AndroidAssetsTest(unittest.TestCase):
         cls.m = load("tools/themes/resource_pipeline/build_android_assets.py",
                      "build_android_t")
 
-    def _zip(self, path, entries):
-        with zipfile.ZipFile(path, "w") as z:
-            for name, data in entries:
-                z.writestr(name, data)
+    def _assets(self, td, *, core_ir=b"x", full_ir=b"y", extra_manifest=None):
+        root = Path(td)
+        (root / "milkdrop" / "cat").mkdir(parents=True)
+        (root / "milkdrop" / "cat" / "a.milk").write_bytes(b"milk")
+        (root / "milkdrop" / "cat" / "ignore.txt").write_bytes(b"no")
+        (root / "liveprog" / "util").mkdir(parents=True)
+        (root / "liveprog" / "util" / "a.eel").write_bytes(b"eel")
+        (root / "ddc" / "AKG").mkdir(parents=True)
+        (root / "ddc" / "AKG" / "a.vdc").write_bytes(b"vdc")
+        (root / "ddc" / "Microphone Calibration").mkdir(parents=True)
+        (root / "ddc" / "Microphone Calibration" / "conversion_report.csv").write_bytes(b"csv")
+        (root / "convolver" / "01").mkdir(parents=True)
+        (root / "convolver" / "01" / "core.irs").write_bytes(core_ir)
+        (root / "convolver" / "01" / "full.irs").write_bytes(full_ir)
+        (root / "plugins" / "clap").mkdir(parents=True)
+        (root / "plugins" / "clap" / "COPYING").write_bytes(b"license")
+        (root / "plugins" / "clap" / "lsp.clap").write_bytes(b"bin")
+        (root / "plugins" / "clap" / ".keep").write_bytes(b"")
+        items = [
+            {"type": "convolver", "tier": "core",
+             "relative_path": "convolver/01/core.irs"},
+            {"type": "convolver", "tier": "full",
+             "relative_path": "convolver/01/full.irs"},
+            {"type": "liveprog", "relative_path": "liveprog/util/a.eel"},
+            {"type": "ddc", "relative_path": "ddc/AKG/a.vdc"},
+        ] + list(extra_manifest or [])
+        (root / "manifest.json").write_text(
+            json.dumps({"items": items}), encoding="utf-8")
+        return root
 
-    def _core(self, td, extra=(), manifest_items=None):
-        entries = [
-            ("convolver/a.irs", b"x"), ("ddc/b.vdc", b"x"),
-            ("liveprog/c.eel", b"x"), ("milkdrop/d.milk", b"x"),
-            ("plugins/LICENSE.txt", b"x"),
-            ("plugins/lsp.clap", b"x"),
-        ] + list(extra)
-        items = manifest_items if manifest_items is not None else [
-            {"relative_path": n} for n, _ in entries]
-        entries.append(("manifest.json", json.dumps(
-            {"items": items, "total_files": len(entries)}).encode()))
-        src = Path(td) / "core.zip"
-        self._zip(src, entries)
-        return src
-
-    def test_derive_ok_and_dedup(self):
+    def test_core_scope_all_scripts_milkdrop_light_ir(self):
         with tempfile.TemporaryDirectory() as td:
-            items = [{"relative_path": "plugins\\lsp.clap"},
-                     {"relative_path": "ddc/b.vdc"},
-                     {"relative_path": "ddc/b.vdc"}]
-            src = self._core(td, manifest_items=items)
-            dst = Path(td) / "out.zip"
-            dropped, kept = self.m.derive_android_core(src, dst)
-            self.assertEqual(dropped, 1)
-            with zipfile.ZipFile(dst) as z:
-                man = json.loads(z.read("manifest.json"))
-            # 反斜杠写法条目被剔除、重复条目去重
-            self.assertEqual([i["relative_path"] for i in man["items"]],
-                             ["ddc/b.vdc"])
+            root = self._assets(td)
+            entries, stats = self.m.build_core_entries(root)
+            names = [n for n, _ in entries]
+            self.assertIn("milkdrop/cat/a.milk", names)
+            self.assertNotIn("milkdrop/cat/ignore.txt", names)
+            self.assertIn("liveprog/util/a.eel", names)
+            self.assertIn("convolver/01/core.irs", names)
+            self.assertNotIn("convolver/01/full.irs", names)
+            self.assertIn("plugins/clap/COPYING", names)
+            self.assertNotIn("plugins/clap/lsp.clap", names)
+            self.assertNotIn("plugins/clap/.keep", names)
+            self.assertNotIn("ddc/AKG/a.vdc", names)
+            self.assertIn("manifest.json", names)
+            self.assertEqual(stats["counts"], {
+                "milkdrop": 1, "liveprog": 1, "convolver": 1, "plugins": 1})
+            man = json.loads(dict(entries)["manifest.json"])
+            self.assertEqual(man["total_files"], 4)
+            self.assertEqual(man["manifest_items"], 4)
+            self.assertTrue(any(i["type"] == "milkdrop" for i in man["items"]))
 
-    def test_derive_rejects(self):
-        m = self.m
+    def test_core_rejects_oversized_light_ir(self):
         with tempfile.TemporaryDirectory() as td:
-            # dropped=0
-            src = Path(td) / "a.zip"
-            self._zip(src, [("convolver/a.irs", b"x"),
-                            ("manifest.json", b'{"items":[]}')])
+            root = self._assets(
+                td, core_ir=b"x" * (self.m.LIGHTWEIGHT_IR_MAX_BYTES + 1))
             with self.assertRaises(RuntimeError):
-                m.derive_android_core(src, Path(td) / "o.zip")
-            # 缺类别
-            src = self._core(td)
-            with zipfile.ZipFile(src) as z:
-                names = z.namelist()
-            self.assertIn("milkdrop/d.milk", names)
-            # 重复条目
-            dup = Path(td) / "dup.zip"
-            self._zip(dup, [("ddc/b.vdc", b"x"), ("ddc/b.vdc", b"y")])
-            with self.assertRaises(RuntimeError):
-                m.normalize_zip(dup, Path(td) / "o2.zip")
-            # ddc 包无 .vdc
-            noddc = Path(td) / m.DDC_NAME
-            self._zip(noddc, [("ddc/readme.txt", b"x")])
-            with self.assertRaises(RuntimeError):
-                m.normalize_zip(noddc, Path(td) / "o3.zip")
+                self.m.build_core_entries(root)
 
+    def test_addon_all_vdc_only(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = self._assets(td)
+            entries, n = self.m.build_addon_entries(root)
+            self.assertEqual(n, 1)
+            self.assertEqual([name for name, _ in entries], ["ddc/AKG/a.vdc"])
+
+    def test_zip_bytes_deterministic_fixed_date(self):
+        entries = [("b.txt", b"b"), ("a.txt", b"a")]
+        z1 = self.m.zip_bytes(entries)
+        z2 = self.m.zip_bytes(entries)
+        self.assertEqual(z1, z2)
+        with zipfile.ZipFile(io.BytesIO(z1)) as z:
+            self.assertEqual(z.namelist(), ["b.txt", "a.txt"])
+            self.assertEqual(z.getinfo("a.txt").date_time, (1980, 1, 1, 0, 0, 0))
+
+    def test_missing_source_rejected(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = self._assets(td)
+            (root / "ddc" / "AKG" / "a.vdc").unlink()
+            with self.assertRaises(RuntimeError):
+                self.m.build_addon_entries(root)
+            (root / "manifest.json").unlink()
+            with self.assertRaises(RuntimeError):
+                self.m.build_core_entries(root)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

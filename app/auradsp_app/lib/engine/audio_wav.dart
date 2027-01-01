@@ -141,12 +141,14 @@ DecodedWav? decodeWavFile(
         final c = rd(f, 2) * kC;
         l += c;
         r += c;
-        // 6 声道才有 LFE（ch==5 无 LFE，环绕前移一位）。
-        final lfe = ch >= 6 ? rd(f, 3) * 0.5 : 0.0;
+        // 6 声道才有 LFE（ch==5 无 LFE，环绕前移一位）。第 9 轮 owner
+        // 裁定：折叠到立体声时丢弃 LFE（与 engine/chain/channel_map.h
+        // 的 chmap_fold_frame 同口径），不得混入 L/R——7.1 测试文件
+        // 的 LFE 段在 2ch 下应保持静音不亮灯。
         final ls = rd(f, ch >= 6 ? 4 : 3) * kC;
         final rs = rd(f, ch >= 6 ? 5 : 4) * kC;
-        l += lfe + ls;
-        r += lfe + rs;
+        l += ls;
+        r += rs;
         if (ch >= 8) {
           // APP1-128：7.1 后环绕 BL/BR 折入（旧实现丢弃）
           l += rd(f, 6) * kC;

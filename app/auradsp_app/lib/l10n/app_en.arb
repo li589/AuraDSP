@@ -834,7 +834,7 @@
     }
   },
   "lpApoApply": "Load into Editor",
-  "lpApoOutputTooLarge": "Generated script exceeds the engine 256 KB limit. Reduce filters or split the preset.",
+  "lpApoOutputTooLarge": "Generated script exceeds the engine 1 MB limit. Reduce filters or split the preset.",
   "lpApoPreview": "Generated EEL2 Code Preview",
   "lpFind": "Find",
   "lpReplace": "Replace",
@@ -2381,5 +2381,8 @@
   "lpApoReplaceConfirmBody": "The current input will be replaced by the selected file. This cannot be undone.",
   "milkdropPathRejected": "MilkDrop preset path is not trusted and was not applied",
   "compBandDisabled": "Disabled",
-  "compBandLabel": "Band {n}"
+  "compBandLabel": "Band {n}",
+  "androidAppListGrant": "Grant app list permission to show app icons",
+  "noticeAppListPermissionGranted": "App list permission granted; loading app icons",
+  "noticeAppListPermissionDenied": "App list permission not granted; app icons stay hidden"
 }

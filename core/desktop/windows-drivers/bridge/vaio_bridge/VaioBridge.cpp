@@ -1271,6 +1271,18 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
                     // 偏移与旧尾巴一并清零；重采样相位同步清零。
                     userBytesRead = pHeader->TotalBytesWritten;
                     fracPhase = 0.0;
+                    // 第 9 轮：处理后环也随渲染流换几何。旧格式字节与
+                    // 未按新帧宽对齐的写偏移必须一起归零，否则录制读端
+                    // 按新几何解释旧偏移，虚拟麦克风无声/错位（非 7.1
+                    // 系统配置切换场景）。驱动读端同步从 0 重新对齐。
+                    if (g_vaio.pProcHeader) {
+                        g_vaio.pProcHeader->ReadOffset = 0;
+                        g_vaio.pProcHeader->WriteOffset = 0;
+                        g_vaio.pProcHeader->TotalBytesRead = 0;
+                        g_vaio.pProcHeader->TotalBytesWritten = 0;
+                        g_vaio.procBytesWritten = 0;
+                        g_vaio.procPhase = 0.0;
+                    }
                     InterlockedIncrement(&g_vaio.fmtResyncs);
                 }
                 if (snapRate > 0 && snapRate != ringRate) {
@@ -1385,17 +1397,14 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
         if (g_vaio.tc.testKind != 0) {
             int injCh = (int)ringChannels;
             if (g_vaio.tc.testKind == 3) {
-                // 第四十五轮 S4：文件/波形注入宽 = min(文件声道，
-                // 引擎声道)——旧口径按 ringChannels 填，端点流格
-                // 式为双声道时 7.1 测试文件在泵内被截断只剩
-                // FL/FR（宾机实证）。kind1/2 只写 ch0/1，维持
-                // ring 宽旧行为。scratchIn 预分配恒 8 宽，安全。
-                const int engCh0 = (int)InterlockedCompareExchange(
-                    (volatile LONG*)&g_vaio.engineChannels, 0, 0);
-                const int safe0 =
-                    (engCh0 == 4 || engCh0 == 6 || engCh0 == 8) ? engCh0 : 2;
+                // 第 9 轮 owner：测试文件按完整文件声道宽填入 scratchIn
+                // （预分配恒 8 宽，安全），下游按引擎模式统一适配——
+                // 矩阵走 chmap_fold（7.1→2ch 含 C/SL/SR/BL/BR 折叠、
+                // LFE 丢弃），离散走 chmap_gather_discrete（只取布局
+                // 位置声道，不折叠）。旧实现把注入宽钳到引擎宽只拷
+                // 前 N 声道，7.1 文件在 2/4/6ch 引擎下丢 C/LFE/环绕。
                 const int fileCh = g_vaio.tc.testFileCh;
-                injCh = fileCh < 1 ? 1 : (fileCh > safe0 ? safe0 : fileCh);
+                injCh = fileCh < 1 ? 1 : (fileCh > 8 ? 8 : fileCh);
                 inCh = injCh;
             }
             vmcore::FillTestSignalN(&g_vaio.tc, g_vaio.scratchIn, (long)framesToProcess, injCh);

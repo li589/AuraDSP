@@ -323,6 +323,34 @@ void main() {
       expect(find.textContaining('12345'), findsNothing);
     });
 
+    testWidgets('编译前参数校验失败（lpStatus 仍为 0）：显示真实引擎错误而非误报缺少 @init 段',
+        (tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final l = _en;
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      model.lpDraftCode = _oldCode;
+      final seq = model.lpCompile.submit();
+      model.lpCompile.onResult(
+        seq: seq,
+        superseded: false,
+        ok: false,
+        tookMs: 1,
+      );
+      // 引擎长度拒绝发生在编译前，lp_status 维持初始 0。
+      model.lpStatus = 0;
+      model.lpError = 'liveprog.code: invalid length (1..1MiB)';
+      await tester.pumpWidget(_wrap(LiveprogPage(model: model)));
+      await tester.pumpAndSettle();
+      expect(find.textContaining(l.errInvalidLength), findsOneWidget,
+          reason: '应显示真实的长度非法错误');
+      expect(find.textContaining(l.lpErrInitMissing), findsNothing,
+          reason: '不得在参数校验失败时误报缺少 @init 段');
+    });
+
     testWidgets('worker 超时回执：编译失败 + 结构化超时文案，右下未编译，应用保持禁用', (tester) async {
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1.0;

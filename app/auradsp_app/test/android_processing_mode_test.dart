@@ -205,8 +205,8 @@ void main() {
     test('modesOf：分组内模式且顺序稳定（UI 磁贴顺序）', () {
       expect(AndroidProcessingMode.modesOf(AndroidProcessingMode.familyRootless),
           [
-            AndroidProcessingMode.rootlessExclusive,
             AndroidProcessingMode.rootlessAttach,
+            AndroidProcessingMode.rootlessExclusive,
             AndroidProcessingMode.rootlessShizuku,
             AndroidProcessingMode.systemFx,
           ]);

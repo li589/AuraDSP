@@ -2472,7 +2472,7 @@ int vb_set_param_str(const char* id, const char* utf8, int bytes) {
     // APP1-68：bytes==0（空串）是「清除」而不是坏参数——IR / VDC / ArbMag
     // 的卸载都走空串，引擎把它当显式清除（engine_param_table.h）。此前按
     // bytes<=0 回 -2，VB 模式下清除永不生效。负长度与空指针照旧拒绝。
-    if (!id || !utf8 || bytes < 0 || bytes > 256 * 1024) return -2;
+    if (!id || !utf8 || bytes < 0 || bytes > 1024 * 1024) return -2;
     if (!g_b.eng) return -3;
     auto setParam = (FnEngSetParam)GetProcAddress(g_b.eng, "auradsp_set_param");
     if (!setParam) return -4;

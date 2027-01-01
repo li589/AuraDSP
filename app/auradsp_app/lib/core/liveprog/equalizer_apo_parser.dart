@@ -392,7 +392,7 @@ class EqualizerApoParser {
   static const double minPreampDb = -60.0;
   static const double maxPreampDb = 40.0;
 
-  /// 解析前闸门（RV22-APP-22）：2048 滤波器 / 256KiB 生成物上限之下，
+  /// 解析前闸门（RV22-APP-22）：2048 滤波器 / 1MiB 生成物上限之下，
   /// 合法配置远小于此；超限整份不解析，避免大输入先卡死 UI isolate。
   static const int maxInputChars = 1024 * 1024;
   static const int maxInputLines = 16384;

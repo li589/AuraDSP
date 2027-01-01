@@ -311,10 +311,10 @@ object RootEffectBridge {
     }
 
     /**
-     * 增强模式会话表：su 身份跑 `dumpsys media.audio_policy`，复用
-     * [SessionDump] 解析（root 不需要 DUMP 授权）。包名映射经
-     * `pm list packages -U` 一次取全量并缓存 60s，避免每 2s 轮询都跑两条
-     * shell 命令。
+     * 增强模式会话表：su 身份跑 `dumpsys media.audio_policy`（+ Android 13+
+     * 补 `dumpsys audio`），复用 [SessionDump] 解析（root 不需要 DUMP 授权）。
+     * 包名映射经 `pm list packages -U` 一次取全量并缓存 60s，避免每 2s
+     * 轮询都跑两条 shell 命令。
      *
      * 返回值区分两种「没有会话」：null = su/dumpsys 失败（未知，调用方
      * 必须保持现有 attach 不动，不能按「无会话」全部释放）；空列表 =
@@ -322,19 +322,27 @@ object RootEffectBridge {
      */
     fun sessions(): List<Map<String, Any?>>? {
         val started = android.os.SystemClock.elapsedRealtime()
-        val dump = rootExec("dumpsys media.audio_policy") ?: return null
-        // AND-06：退出码已在 rootExec 把关，这里再验特征段——su 授权页/
-        // 错误文本即便退出码为 0 也不能被解析成「确无会话」全量 detach。
-        if (!SessionDump.hasPlayerSection(dump)) {
-            Log.w(TAG, "root sessions: dumpsys output lacks player section")
-            return null
+        val policy = rootExec("dumpsys media.audio_policy") ?: return null
+        val policyOk = SessionDump.hasPlayerSection(policy)
+        var audio: String? = null
+        var audioOk = false
+        if (!policyOk) {
+            audio = rootExec("dumpsys audio")
+            audioOk = audio != null && SessionDump.hasAudioServiceSection(audio)
+            if (!audioOk) {
+                // AND-06：退出码已在 rootExec 把关，这里再验特征段——su
+                // 授权页/错误文本即便退出码为 0 也不能被解析成「确无会话」
+                // 全量 detach。
+                Log.w(TAG, "root sessions: dumpsys output lacks player/audio section")
+                return null
+            }
         }
         val pkgMap = packageMap()
         val selfUid = android.os.Process.myUid()
-        val parsed = SessionDump.parse(dump, selfUid) { uid -> pkgMap[uid] }
+        val parsed = SessionDump.parseMerged(policy, audio, selfUid) { uid -> pkgMap[uid] }
         Log.i(
             TAG,
-            "root sessions: n=${parsed.size} " +
+            "root sessions: n=${parsed.size} policyOk=$policyOk audioOk=$audioOk " +
                 "ms=${android.os.SystemClock.elapsedRealtime() - started}",
         )
         return parsed.map {

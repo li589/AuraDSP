@@ -34,7 +34,7 @@
  *                     discrete 而非 5.1）——照旧注释写代码的下游会把 5.1
  *                     配成离散模式、7.1 配成非法值。
  *   liveprog.enable  i32  0/1 —— EEL2 实时可编程 DSP（v1.1 增量）
- *   liveprog.code    str  UTF-8 脚本全文（@init/@sample 两段），bytes=字节数
+ *   liveprog.code    str  UTF-8 脚本全文（@init/@sample 两段），bytes=字节数（1..1MiB）
  *   liveprog.unload  i32  停用并清编译态
  *   liveprog.status  i32  get：0=无代码 1=编译成功 <0=语法错误码
  *   liveprog.paramN  f32  slider1..8（vendor 补丁 P-001，见 PATCHES.md）

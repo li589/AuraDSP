@@ -43,10 +43,11 @@ const int _asioParamsMagic = 0x50444141; // 'AADP'
 // convolver.ir.path / ddc.load；payload 仍放 graph.order / comp.bandpack /
 // 数值参数。v4（2026-12-27，RV27-B-05）：字符串槽扩到引擎上限
 // （arbmag/liveprog/liveprogmc 各 256KiB，其余 4KiB），参数块扩到 1MiB，
-// 消除超限静默截断。v2 奇偶 seqlock 协议不变；旧 App/驱动版本全等拒绝，
-// 安全降级为默认参数。
-const int _asioParamsVersion = 4;
-const int _asioParamsBytes = 1048576;
+// 消除超限静默截断。v5（2027-01-01，W-08）：liveprog/liveprogmc 槽随
+// 引擎上限扩到 1MiB，参数块扩到 4MiB。v2 奇偶 seqlock 协议不变；
+// 旧 App/驱动版本全等拒绝，安全降级为默认参数。
+const int _asioParamsVersion = 5;
+const int _asioParamsBytes = 4194304;
 const int _asioParamsPayloadOffset = 64;
 const int _asioParamsPayloadCap = 8127;
 const int _asioParamsStringsOffset = 8192;

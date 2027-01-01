@@ -7,6 +7,7 @@
 // 门禁 F11 会拦截 core/ import 本文件。
 import '../core/ports/null_ports.dart';
 import '../core/selection/resource_picker.dart';
+import 'android/app_icon_port_impl.dart';
 import 'android/root_effect_port_impl.dart';
 import 'android/shizuku_port_impl.dart';
 import 'autostart/autostart_linux.dart';
@@ -23,6 +24,7 @@ import 'plugins/plugin_dirs_mobile.dart';
 import 'plugins/plugin_dirs_windows.dart';
 import 'plugins/plugin_host_linux.dart';
 import 'plugins/plugin_host_windows.dart';
+import 'port/app_icon.dart';
 import 'port/app_storage.dart';
 import 'port/audio_capture.dart';
 import 'port/audio_devices.dart';
@@ -70,6 +72,7 @@ final class PlatformAdapters {
     this.audioDevices = const NullAudioDeviceEnum(),
     this.shizuku = const NullShizukuPort(),
     this.rootEffect = const NullRootEffectPort(),
+    this.appIcon = const NullAppIconPort(),
     this.systemFx = const NullSystemFxPort(),
     this.testSource = const NullTestSource(),
     this.linuxAudio = const NullLinuxAudioPort(),
@@ -104,6 +107,9 @@ final class PlatformAdapters {
 
   /// Root 经典模式的效果 attach 通道；只有 Android 有真实实现。
   final RootEffectPort rootEffect;
+
+  /// 会话列表应用图标（A-05 第 9 轮）；只有 Android 有真实实现。
+  final AppIconPort appIcon;
 
   /// 测试源直通播放（波形/文件）；只有 Android 有真实实现（本地引擎无输出）。
   final TestSourcePort testSource;
@@ -188,6 +194,7 @@ final class PlatformAdapters {
           : const NullShizukuPort(),
       rootEffect:
           os == 'android' ? AndroidRootEffectPort() : const NullRootEffectPort(),
+      appIcon: os == 'android' ? AndroidAppIconPort() : const NullAppIconPort(),
       systemFx:
           os == 'android' ? AndroidSystemFx() : const NullSystemFxPort(),
       testSource:

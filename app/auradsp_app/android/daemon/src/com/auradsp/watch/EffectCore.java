@@ -307,15 +307,20 @@ public final class EffectCore {
      * 由 SessionParser 连同 audioserver 一并排除。
      */
     public List<SessionParser.Entry> sessionList(int selfUid) {
-        String dump = exec("/system/bin/dumpsys media.audio_policy");
-        if (dump == null) return null;
-        // AND-06：特征段校验——失败输出不得被解析成「无会话」全量 detach。
-        if (!SessionParser.hasPlayerSection(dump)) {
-            Log.w(TAG, "daemon sessions: dumpsys output lacks player section");
-            return null;
+        String policy = exec("/system/bin/dumpsys media.audio_policy");
+        if (policy == null) return null;
+        boolean policyOk = SessionParser.hasPlayerSection(policy);
+        String audio = null;
+        if (!policyOk) {
+            audio = exec("/system/bin/dumpsys audio");
+            if (audio == null || !SessionParser.hasAudioServiceSection(audio)) {
+                // AND-06：特征段校验——失败输出不得被解析成「无会话」全量 detach。
+                Log.w(TAG, "daemon sessions: dumpsys output lacks player section");
+                return null;
+            }
         }
         HashMap<Integer, String> pkgMap = packageMap();
-        return SessionParser.parse(dump, selfUid, pkgMap);
+        return SessionParser.parseMerged(policy, audio, selfUid, pkgMap);
     }
 
     private synchronized HashMap<Integer, String> packageMap() {

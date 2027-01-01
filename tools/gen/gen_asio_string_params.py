@@ -5,7 +5,7 @@
 单一真相：tools/gen/asio_string_params.json。
 生成三处手维护表（§8.2-3）：
   1. 04_asio_driver/AsioStringSlots.generated.h
-     v4 字符串槽 id / 容量 / 块内偏移（AsioDriverShared.h include）
+     v5 字符串槽 id / 容量 / 块内偏移（AsioDriverShared.h include）
   2. 04_asio_driver/AuraAsioStringParams.generated.h
      payload 字符串参数 id 表（AuraAsioEngineLoader.h include）
   3. app/auradsp_app/lib/engine/audio_isolate_asio_string_slots.g.dart
@@ -55,8 +55,8 @@ def load_spec():
         if prev_end and off < prev_end:
             raise SystemExit(f"slot {s['id']} overlaps previous slot")
         prev_end = off + cap
-    if prev_end > 1048576:
-        raise SystemExit("string slots exceed params block size 1048576")
+    if prev_end > 4194304:
+        raise SystemExit("string slots exceed params block size 4194304")
     return payload, slots
 
 

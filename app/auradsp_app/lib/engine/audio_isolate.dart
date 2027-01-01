@@ -4329,6 +4329,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 mirrorEndpoint: m.containsKey('mirrorEndpoint')
                     ? (m['mirrorEndpoint'] as String?) ?? ''
                     : null,
+                forceOutputRebuild: true,
               );
               // ENG-03 流边界：端点变更热重建捕获链 = 新流。
               if (handle != null) lib?.streamBoundary?.call(handle);

@@ -456,6 +456,7 @@ extension AudioAndroidState on AppModel {
       ..addAll(st.attached);
     rootSessions = st.sessions;
     _setBypass(_rootEnhancedSessions.isEmpty);
+    unawaited(refreshAppIconsForSessions());
     _startRootEnhancedUiRefresh();
     _startRootVizPolling();
     postNotice(l10n.noticeEnhancedStillRunning, level: NoticeLevel.info);
@@ -509,6 +510,7 @@ extension AudioAndroidState on AppModel {
         ..addAll(st.attached);
       rootSessions = st.sessions;
       _setBypass(_rootEnhancedSessions.isEmpty);
+      unawaited(refreshAppIconsForSessions());
       if (hadNone && _rootEnhancedSessions.isNotEmpty) {
         postNotice(
             l10n.noticeEnhancedSessionsJoined(_rootEnhancedSessions.length),
@@ -532,6 +534,7 @@ extension AudioAndroidState on AppModel {
     }
     rootSessions = list;
     _notifyUi();
+    unawaited(refreshAppIconsForSessions());
   }
 
   String _modeUnavailableText(ModeUnavailableReason reason) {
@@ -1050,6 +1053,7 @@ extension AudioAndroidState on AppModel {
       dumpGranted: p.dumpGranted,
     );
     _notifyUi();
+    unawaited(refreshAppIconPermission());
   }
 
   /// 跳到 Shizuku App（引导用户启动服务）。
@@ -1097,6 +1101,60 @@ extension AudioAndroidState on AppModel {
     if (_disposed) return;
     shizukuSessions = list;
     _notifyUi();
+    unawaited(refreshAppIconsForSessions());
+  }
+
+  /// 刷新「获取应用列表」权限状态（A-05 第 9 轮）；仅权限存在且已授予
+  /// 时加载应用图标，无权限保持纯文字现状。
+  Future<void> refreshAppIconPermission() async {
+    final st = await appIcon.permission();
+    if (_disposed) return;
+    final changed = appListPermissionAvailable != st.available ||
+        appListPermissionGranted != st.granted;
+    appListPermissionAvailable = st.available;
+    appListPermissionGranted = st.granted;
+    if (changed) _notifyUi();
+    if (appListPermissionGranted) unawaited(refreshAppIconsForSessions());
+  }
+
+  /// 请求「获取应用列表」权限并刷新图标（仅设备定义该权限时可请求）。
+  Future<bool> requestAppListPermission() async {
+    final ok = await appIcon.requestPermission();
+    if (_disposed) return false;
+    await refreshAppIconPermission();
+    if (_disposed) return false;
+    if (ok) {
+      postNotice(l10n.noticeAppListPermissionGranted, level: NoticeLevel.info);
+      await refreshAppIconsForSessions();
+    } else {
+      postNotice(l10n.noticeAppListPermissionDenied, level: NoticeLevel.warning);
+    }
+    return ok;
+  }
+
+  /// 为当前 Root/Shizuku 会话列表按需补齐缺失的应用图标（缓存命中不重取）。
+  Future<void> refreshAppIconsForSessions() async {
+    if (_disposed || !appListPermissionGranted) return;
+    final pkgs = <String>{};
+    for (final s in rootSessions) {
+      if (s.packageName.isNotEmpty) pkgs.add(s.packageName);
+    }
+    for (final s in shizukuSessions) {
+      if (s.packageName.isNotEmpty) pkgs.add(s.packageName);
+    }
+    pkgs.removeWhere(
+        (p) => appIcons.containsKey(p) || _appIconInFlight.contains(p));
+    if (pkgs.isEmpty) return;
+    final todo = pkgs.toList();
+    _appIconInFlight.addAll(todo);
+    try {
+      final got = await appIcon.icons(todo);
+      if (_disposed || got.isEmpty) return;
+      appIcons = <String, Uint8List>{...appIcons, ...got};
+      _notifyUi();
+    } finally {
+      _appIconInFlight.removeAll(todo);
+    }
   }
 
   /// 处理名单开关（uid 粒度）。Shizuku 捕获与 Root 增强共用同一份名单：

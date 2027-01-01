@@ -52,13 +52,14 @@ enum AndroidProcessingMode {
   /// 模式所属一级分组。
   String get family => requiresRoot ? familyRoot : familyRootless;
 
-  /// 分组下的模式（顺序即 UI 顺序）。
+  /// 分组下的模式（顺序即 UI 顺序；第 9 轮 owner 裁定：附加第一、
+  /// 普通独占第二）。
   static List<AndroidProcessingMode> modesOf(String family) =>
       family == familyRoot
           ? const [rootClassic, rootEnhanced]
           : const [
-              rootlessExclusive,
               rootlessAttach,
+              rootlessExclusive,
               rootlessShizuku,
               systemFx,
             ];

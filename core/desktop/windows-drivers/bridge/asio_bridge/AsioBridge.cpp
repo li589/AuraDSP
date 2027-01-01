@@ -314,8 +314,10 @@ void BridgeSink(void* ctx, float* in, float* out, int frames) {
     const size_t bytes = sizeof(float) * (size_t)ch * (size_t)frames;
     if (c->tc.testKind != 0) {
         // 测试注入：测试信号替换真实输入，进同一条 DSP 链（与 05 同语义；
-        // B2c：桥按 io 声道数交织填充，文件多声道直通/立体声铺前对）。
-        vmcore::FillTestSignalN(&c->tc, in, frames, ch);
+        // B2c：桥按 io 声道数交织填充；第 9 轮起文件声道按矩阵折叠/布局
+        // 放置适配到宿主缓冲宽 ch（8→2 折叠、6→8 放置等），下游再按
+        // 引擎 geometry 的 matrix/discrete 映射到引擎宽。
+        vmcore::FillTestSignalNMap(&c->tc, in, frames, ch, 0);
     }
     if (c->userBypass ||
         InterlockedCompareExchange(&c->engineFault, 0, 0) != 0) {
@@ -1141,7 +1143,7 @@ int asio_set_param_str(const char* id, const char* utf8, int bytes) {
     // APP1-68：bytes==0（空串）是「清除」而不是坏参数（IR / VDC / ArbMag
     // 的卸载都走空串，引擎当显式清除）。此前按 bytes<=0 回 -2，ASIO 模式
     // 下清除永不生效。负长度与空指针照旧拒绝。
-    if (!id || !utf8 || bytes < 0 || bytes > 256 * 1024) return -2;
+    if (!id || !utf8 || bytes < 0 || bytes > 1024 * 1024) return -2;
     if (!g_b.setParam || !g_b.engine) return -3;
     // 引擎内部拷贝编译，返回后调用方缓冲可释放；失败时引擎保留旧程序。
     const int rc =

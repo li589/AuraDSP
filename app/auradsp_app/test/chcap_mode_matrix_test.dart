@@ -5,7 +5,7 @@
 // 背景：r44 把桥 viz 流几何喂进钳制器形成棘轮死锁（VAIO 切
 // 7.1 回 2.0、5.1 后回不去）。r45 能力只认设备事实：
 // sysapo=选中端点 / vb=协商 / capture 链=min{入，出} /
-// vaio 链=min{8, 输出端点, VAIO 端点自身格式（2026-12-02 补）} /
+// vaio 链=min{8, VAIO 端点自身格式}（第 9 轮：镜像端点不参与钳制） /
 // asio 与 auto 不由状态侧钳。
 import 'package:flutter_test/flutter_test.dart';
 
@@ -86,10 +86,10 @@ void main() {
       expect(m.displayChannelCount, 8);
     });
 
-    test('VAIO 输出端点双声道：按输出 min 钳到 2', () {
+    test('VAIO 镜像端点双声道：不参与主链能力钳制（第 9 轮）', () {
       final m = _vaioModel(outName: 'Stereo Speakers', outCh: 2);
       m.setChannelsCount(8);
-      expect(m.displayChannelCount, 2);
+      expect(m.displayChannelCount, 8);
     });
 
     test('VAIO 输出端点 7.1：设 8 得 8、设 6 得 6（症状 3 回归）', () {
@@ -181,6 +181,15 @@ void main() {
 
     test('手动值高于能力：effectiveManualChannelCount 诚实钳到能力', () {
       final m = _vaioModel(outName: 'Stereo Speakers', outCh: 2);
+      m.wasapiDevices = const [
+        AudioDeviceItem(
+            id: _out20, name: 'Stereo Speakers', isRender: true, ch: 2),
+        AudioDeviceItem(
+            id: '{0.0.0.00000000}.{eeeeeee5-0000-0000-0000-000000000005}',
+            name: '扬声器 (AuraVAIO Virtual Audio Device)',
+            isRender: true,
+            ch: 2),
+      ];
       m.setChannelsCount(8);
       expect(m.effectiveManualChannelCount, 2);
       m.setChannelsCount(6);

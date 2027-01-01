@@ -30,6 +30,92 @@ bool idsConflictResolved(String capId, String outId, String defaultRenderId) {
   return capId.isEmpty && outId.isEmpty;
 }
 
+String _deviceRuntimeKey(AudioDeviceItem? d) => d == null
+    ? 'missing'
+    : '${d.id}|${d.rate}|${d.ch}|${d.bits}';
+
+AudioDeviceItem? _findDeviceRuntime(List<AudioDeviceItem> devices, String value) {
+  if (value.isEmpty) return null;
+  for (final d in devices) {
+    if (d.id == value || d.name == value) return d;
+  }
+  return null;
+}
+
+AudioDeviceItem? _defaultRenderDeviceRuntime(
+    List<AudioDeviceItem> devices, String defaultRenderId) {
+  if (defaultRenderId.isEmpty) return null;
+  for (final d in devices) {
+    if (d.id == defaultRenderId) return d;
+  }
+  return null;
+}
+
+AudioDeviceItem? _vaioRenderDeviceRuntime(List<AudioDeviceItem> devices) {
+  for (final d in devices) {
+    if (d.isRender && d.name.toLowerCase().contains('auravaio')) return d;
+  }
+  return null;
+}
+
+String _deviceValueRuntimeKey(
+    List<AudioDeviceItem> devices, String defaultRenderId, String value) {
+  if (value.isEmpty) {
+    return 'default:$defaultRenderId:'
+        '${_deviceRuntimeKey(_defaultRenderDeviceRuntime(devices, defaultRenderId))}';
+  }
+  return 'sel:$value:${_deviceRuntimeKey(_findDeviceRuntime(devices, value))}';
+}
+
+/// 捕获链运行期端点指纹（第 9 轮）：默认端点/VAIO 落点/镜像端点
+/// 的身份或共享格式变化都必须触发 capturerestart，用户改系统默认
+/// 或改端点默认格式后无需重选设备。纯函数供单测与扫描共用。
+String captureRuntimeSignatureOf({
+  required List<AudioDeviceItem> devices,
+  required String defaultRenderId,
+  required String inputDevice,
+  required String outputDevice,
+  required bool outputVaio,
+  required bool monitorMirroring,
+  required String vaioOutputEndpoint,
+}) {
+  final cap = _deviceValueRuntimeKey(devices, defaultRenderId, inputDevice);
+  final vaio = _vaioRenderDeviceRuntime(devices);
+  final out = outputVaio
+      ? 'vaio:${_deviceRuntimeKey(vaio)}'
+      : _deviceValueRuntimeKey(devices, defaultRenderId, outputDevice);
+  var mirror = 'off';
+  if (outputVaio && monitorMirroring && vaio != null) {
+    mirror = vaioOutputEndpoint.isEmpty
+        ? 'mirror-default:'
+            '${_deviceValueRuntimeKey(devices, defaultRenderId, '')}'
+        : 'mirror:'
+            '${_deviceValueRuntimeKey(devices, defaultRenderId, vaioOutputEndpoint)}';
+  }
+  return 'cap=$cap;out=$out;$mirror';
+}
+
+/// VAIO 桥物理输出（镜像/主路落点）运行期指纹：落点身份或格式
+/// 变化（含跟随默认端点时的默认设备变更）触发 vaiorestart。镜像
+/// 关闭时桥不打开物理端点，默认/格式变化与它无关。
+String vaioMirrorRuntimeSignatureOf({
+  required List<AudioDeviceItem> devices,
+  required String defaultRenderId,
+  required bool monitorMirroring,
+  required String vaioOutputEndpoint,
+  required String actualOutputName,
+}) {
+  if (!monitorMirroring) return 'off';
+  if (vaioOutputEndpoint.isEmpty) {
+    final actual = actualOutputName.isEmpty
+        ? 'actual:${_deviceValueRuntimeKey(devices, defaultRenderId, '')}'
+        : 'actual:'
+            '${_deviceValueRuntimeKey(devices, defaultRenderId, actualOutputName)}';
+    return 'auto:default=$defaultRenderId:$actual';
+  }
+  return 'sel:${_deviceValueRuntimeKey(devices, defaultRenderId, vaioOutputEndpoint)}';
+}
+
 /// 虚拟 ASIO 档位请求身份。requestSeq 在每个 AppModel 内单调递增，
 /// 仅由 telemetry v4+ 回显的完全相同 token 确认；帧数/重启不再参与判断。
 /// 每进程随机起点避免 App 重启后与仍存活的旧驱动实例发生 token 碰撞。
@@ -361,6 +447,26 @@ extension AudioPipelineState on AppModel {
 
   bool _idsConflict(String capId, String outId) =>
       idsConflictResolved(capId, outId, defaultRenderId);
+
+  /// 当前在跑捕获链的实际自激面（与 _captureCommand 同口径）：
+  /// 输出轴为 VAIO 时主输出是 VAIO 渲染端点，WASAPI 输出字段只是
+  /// 镜像目标，不能拿它当主输出误判整条链自激（第 9 轮虚拟麦克风
+  /// 无声根因：输入默认 + VAIO 输出在默认设备刷新后被误停）。
+  bool _captureFeedbackConflictNow() {
+    final capItem = _resolveWasapiDevice(config.pipelineInputDevice);
+    final capId = (capItem != null && capItem.id.isNotEmpty)
+        ? capItem.id
+        : config.pipelineInputDevice;
+    final String outId;
+    if (config.pipelineOutput == AudioModes.outputVaio) {
+      final vaioEp = vaioRenderEndpoint;
+      if (vaioEp == null || vaioEp.id.isEmpty) return false;
+      outId = vaioEp.id;
+    } else {
+      outId = _deviceIdOf(config.pipelineOutputDevice);
+    }
+    return _idsConflict(capId, outId);
+  }
 
   /// 输入/输出设备存值是否构成自激对（下拉互斥规格与起链守卫
   /// 共用同一口径，避免两处判定漂移）。
@@ -905,6 +1011,13 @@ extension AudioPipelineState on AppModel {
     _deviceScanAppliedSeq = effectiveSeq;
     deviceScanDone = true; // S4：一轮设备枚举已落地
     _displayGen++; // S3：设备表/格式变更 → 显示合成可覆盖
+    final prevDefaultRenderId = defaultRenderId;
+    final prevDevices = wasapiDevices;
+    final prevInputDevice = config.pipelineInputDevice;
+    final prevOutputDevice = config.pipelineOutputDevice;
+    final prevVaioOutputEndpoint = config.vaioOutputEndpoint;
+    final prevMonitorMirroring = config.monitorMirroring;
+    final prevActualVaioOutput = (vaioInfo['outputEndpoint'] as String?) ?? '';
     // 第七轮 S2 地基：默认端点身份（此前被解析层丢弃）。
     defaultRenderId = (json['defaultRender'] as String?) ?? '';
     defaultCaptureId = (json['defaultCapture'] as String?) ?? '';
@@ -947,9 +1060,7 @@ extension AudioPipelineState on AppModel {
     // 第七轮 S2（项 4）：默认身份刷新后重估在跑捕获链的自激面——
     // 用户中途在系统里把默认输出改成回录源端点时，原本合法的链
     // 会变成自激对：停链 + 提醒。只停不起（刷新不许意外起链）。
-    if (captureActive &&
-        _isFeedbackPair(config.pipelineInputDevice,
-            config.pipelineOutputDevice)) {
+    if (captureActive && _captureFeedbackConflictNow()) {
       _sendVizProducerCommand({'cmd': 'capturemode', 'on': false});
       captureActive = false;
       postNotice(l10n.noticeDefaultDeviceSameEndpoint,
@@ -960,6 +1071,59 @@ extension AudioPipelineState on AppModel {
     // 声道能力对账（第四十二轮 S1）：扫描带来端点最新 mix 格
     // 式（含用户在系统设置里改声道数），sysapo 时补发钳制器。
     _sendChCap();
+    if (prevDevices.isNotEmpty) {
+      final chain = pipelineChain;
+      if (captureActive && chain == PipelineChain.capture) {
+        final oldSig = captureRuntimeSignatureOf(
+          devices: prevDevices,
+          defaultRenderId: prevDefaultRenderId,
+          inputDevice: prevInputDevice,
+          outputDevice: prevOutputDevice,
+          outputVaio: config.pipelineOutput == AudioModes.outputVaio,
+          monitorMirroring: prevMonitorMirroring,
+          vaioOutputEndpoint: prevVaioOutputEndpoint,
+        );
+        final newSig = captureRuntimeSignatureOf(
+          devices: wasapiDevices,
+          defaultRenderId: defaultRenderId,
+          inputDevice: config.pipelineInputDevice,
+          outputDevice: config.pipelineOutputDevice,
+          outputVaio: config.pipelineOutput == AudioModes.outputVaio,
+          monitorMirroring: config.monitorMirroring,
+          vaioOutputEndpoint: config.vaioOutputEndpoint,
+        );
+        if (oldSig != newSig) {
+          dbgLog('devices.refresh: capture endpoints changed, restarting');
+          _pipelineDeviceChanged();
+        }
+      }
+      if (vaioActive) {
+        final oldVaio = vaioMirrorRuntimeSignatureOf(
+          devices: prevDevices,
+          defaultRenderId: prevDefaultRenderId,
+          monitorMirroring: prevMonitorMirroring,
+          vaioOutputEndpoint: prevVaioOutputEndpoint,
+          actualOutputName: prevActualVaioOutput,
+        );
+        final newVaio = vaioMirrorRuntimeSignatureOf(
+          devices: wasapiDevices,
+          defaultRenderId: defaultRenderId,
+          monitorMirroring: config.monitorMirroring,
+          vaioOutputEndpoint: config.vaioOutputEndpoint,
+          actualOutputName: prevActualVaioOutput,
+        );
+        if (oldVaio != newVaio) {
+          dbgLog('devices.refresh: vaio mirror endpoint changed, restarting');
+          _sendVizProducerCommand({
+            'cmd': 'vaiorestart',
+            'outputEndpoint': config.vaioOutputEndpoint,
+            'monitorMirror': config.monitorMirroring,
+            'outputVaio': vaioBridgeOutputVaio,
+          });
+          _sendStreamBoundary();
+        }
+      }
+    }
     dbgLog('devices.refresh: done n=${items.length}', sync: true);
     _notifyUi();
     dbgLog('devices.refresh: notified', sync: true);

@@ -21,6 +21,7 @@ class FakeAudioOut implements AudioOut {
   bool get supportsInvalidationReinit => false;
 
   final List<int> writes = [];
+  final List<int> writeFrames = [];
   int stopCalls = 0;
 
   @override
@@ -52,6 +53,7 @@ class FakeAudioOut implements AudioOut {
   void write(Float32List src, {required int frames, int srcCh = 2}) {
     if (failWrite) throw StateError('write failed');
     writes.add(frames);
+    writeFrames.add(frames);
   }
 }
 
@@ -114,6 +116,26 @@ void main() {
     expect(p.stopCalls, 1);
     expect(p.started, isFalse);
     expect(reports, 1);
+  });
+
+  test('different mirror rate resamples from primary clock', () {
+    final p = FakeAudioOut(rate: 48000, buffer: 4096);
+    final m = FakeAudioOut(rate: 44100, buffer: 4096)..started = true;
+    final out = MirrorAudioOut(p, m);
+    final block = Float32List(480 * 2);
+    for (var i = 0; i < 480; i++) {
+      block[i * 2] = i / 480.0;
+      block[i * 2 + 1] = -i / 480.0;
+    }
+    var mirrorFrames = 0;
+    for (var k = 0; k < 10; k++) {
+      out.write(block, frames: 480, srcCh: 2);
+    }
+    for (final f in m.writeFrames) {
+      mirrorFrames += f;
+    }
+    // 4800 帧 @48k → 约 4410 帧 @44.1k（逐块取整误差不超过 1 帧）。
+    expect(mirrorFrames, inInclusiveRange(4409, 4411));
   });
 
   test('no mirror attached: write and stop hit the primary only', () {

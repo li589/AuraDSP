@@ -11,12 +11,12 @@ const List<String> _asioStrSlotIds = [
   'convolver.ir.path',
   'ddc.load',
 ];
-const List<int> _asioStrSlotCaps = [4096, 262144, 262144, 262144, 4096, 4096];
+const List<int> _asioStrSlotCaps = [4096, 262144, 1048576, 1048576, 4096, 4096];
 const List<int> _asioStrSlotOffsets = [
   8192,
   12288,
   274432,
-  536576,
-  798720,
-  802816,
+  1323008,
+  2371584,
+  2375680,
 ];
