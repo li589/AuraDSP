@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-21T02:23:05Z",
-  "updated_at": "2027-01-01T08:39:45Z",
+  "updated_at": "2027-01-01T09:25:57Z",
   "files": {
     ".ai/README.md": {
       "role": "index",
@@ -395,9 +395,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "39f2baca0f282333f5de04cb3c1e34007b3520bcc274e745533e4297e5291377",
-      "size": 1291343,
-      "normalized_sha256": "39f2baca0f282333f5de04cb3c1e34007b3520bcc274e745533e4297e5291377"
+      "sha256": "fa8032dd5b3fdf8a6ab1ec50da11fea1eaf12265aafca6529464a4e2e74c587d",
+      "size": 1292321,
+      "normalized_sha256": "fa8032dd5b3fdf8a6ab1ec50da11fea1eaf12265aafca6529464a4e2e74c587d"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -7956,6 +7956,12 @@
       "size": 13068,
       "normalized_sha256": "10883cab5df707a74b90022ad429c72ad05b67afd4eb1571b38b19a342cc77de"
     },
+    "docs/00-总览/文档真相源规范-2027-01-01.md": {
+      "role": "index",
+      "sha256": "755392355179f7a30114f7fd360c5fe192cd98e795a3b756d0bc242d0d88131a",
+      "size": 12048,
+      "normalized_sha256": "755392355179f7a30114f7fd360c5fe192cd98e795a3b756d0bc242d0d88131a"
+    },
     "docs/00-总览/项目初衷.md": {
       "role": "index",
       "sha256": "8a3c869bdb344c21ef65d498edf4a55ef50aff68d01401d9b8a6d5b60d21fdc6",
@@ -8792,9 +8798,9 @@
     },
     "docs/20-执行/第一批测试项目详述-2026-12-29.md": {
       "role": "index",
-      "sha256": "439f01cdedddc18aa828cdb052fe01044ac4ea27e24a5471fe87c553cf2e6180",
-      "size": 89045,
-      "normalized_sha256": "ff019a06f2a977d4173646d0f8e7e70592baedd72d1be85855776fe27356d2f0"
+      "sha256": "c829f8b5988408a7803fcb3c4aec481be254bbaab539d3ba674355c2a2156e2b",
+      "size": 89047,
+      "normalized_sha256": "6ee8823dc369cb8dde36d3e6a33f21bb8d73d00eb7a45ccd3cdf07b78cc43b6f"
     },
     "docs/20-执行/编辑器分段段落架构-立项-2026-12-28.md": {
       "role": "index",
@@ -10556,9 +10562,9 @@
     },
     "docs/README.md": {
       "role": "index",
-      "sha256": "c463cfe9db7178af78e25e765e8972462a11c9f04c7f0c2207206c955d04ada2",
-      "size": 100336,
-      "normalized_sha256": "e54783224289d70dbe5f79c81df189f5a073a182295d4e9f45b6f4601f1d0d6b"
+      "sha256": "077dbaff21adeb8f71f4c47b70a5af3399d0539b27532d2f19d501fbe7aa0eab",
+      "size": 100684,
+      "normalized_sha256": "dd2652232f708196b7fb00a39e349632667a64a2b187ce3c4c76e6aa94feb42e"
     },
     "docs/adr/ADR-001-windows-v1-process-level.md": {
       "role": "index",

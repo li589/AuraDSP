@@ -1184,6 +1184,7 @@ build_engine.sh[FV4T]: F:引擎DLL构建入口：经toolchain.json导出工具�
 
 ===D:/temp_desktop/Proj/JamesDSP/docs/00-总览/===
 产品架构总览.md[SG5S]: F:产品与品牌唯一真相源：命名体系、产品形态矩阵与发行范围 | R:- | A:APP由AuraDSP UI与Engines组成；Android、Linux、Windows三平台发布，Root模块与资源包独立版本线；Rootless四模式含附加（抓全部应用并逐会话静音原声、处理声走普通媒体流、免Shizuku），模块id保持auradsp_jdsp | S:命名与产品矩阵分歧以此文档为准，上游libjamesdsp不改名
+文档真相源规范-2027-01-01.md[SU7S]: F:真相源体系元规范：判定标准、L0-L4登记册、单一真相写作铁律、修订纪律与漂移处理流程 | R:code:docs/README.md,code:docs/00-总览/项目架构与开发规范.md | A:真相源须唯一、权威、可维护、可验证四条件齐备；登记册按L0纪律/L1战略/L2工程/L3领域/L4数据与账册分层，冲突按层号与定位行裁决；铁律含一事实一处声明、引用而非复制、不复述代码、快照豁免、生成物不承载语义；修订用版本头加dated注记，退役登记语义权威已移交 | S:不进CI属人工纪律；dated快照禁静默改写；大量文档更新后必须手跑check_doc_links
 项目初衷.md[SG5M]: F:立项动机与愿景源头：现有方案痛点实测与关键设计原则 | R:- | A:记录JamesDSP系/APO/Rootless等实测缺陷与验收对照，分歧时回此文档对齐 | S:-
 项目架构与开发规范.md[SG8L]: F:工程与代码层面唯一真相源：目录约定、依赖方向、核心与平台分工规范 | R:code:docs/README.md,code:docs/10-架构/Android开发路线与目录重组及首批跨平台兼容方案-2026-12-02.md | A:覆盖engine、core平台层、Flutter应用、installer、test/tools与source只读区；规定构建入口、产物同步、RT安全、版本与分支纪律；Android Rootless口径同步为普通独占/附加/Shizuku/系统全局四模式 | S:所有开发须遵守本文档；临时文件只能放.tmp，source第三方快照禁止就地编译或携带嵌套.git；assets的.irs/.vdc已回溯剔除历史，勿git add -f
 
@@ -1283,7 +1284,7 @@ state-dart拆分方案-2026-10-22.md[SG5L]: F:state.dart拆分方案：入口+9�
 用户痛点深度重构与后续演进实施计划-2026-10-11.md[SG4M]: F:用户痛点深度重构计划：延迟弹窗/立体声分带/3D视效/插件机架/LED电平 | R:- | A:P-1三层叠加缺陷根因与Master-Macro乘数联动架构 | S:-
 空间音效卡与空间核心方案-2026-10-16.md[SH4S]: F:空间音效卡与L1参数化HRTF方案：房间感出厂默认 | R:- | A:5虚拟扬声器Woodworth ITD/ILD/pinna与8tap早期反射 | S:ViPER系只做接口级概念对照不碰实现；早期反射同幅度配对保证左右能量相等
 空间音频测试资产工具套件与HRIR导入包-2026-12-31.md[SG7L]: F:空间音频测试资产工具套件与HRIR导入包记录：数据集盘点、忽略策略、spatial-hrir与spatial-sofa实转验证 | R:- | A:.gitignore忽略test/data/Spatial Sound Test Audio/与my_hrir_profile/；6套公开数据集首轮11238文件759.66MB，补充后14033文件4104.91MB；spatial-hrir build --dataset mit-kemar生成32方向本地profile；spatial-sofa兼容扁平命名与球或笛卡尔坐标并实转六套数据集32方向 | S:仓库不内置任何第三方HRIR/SOFA，KU100为CC BY-SA传染性许可；AuraDSP方位az<0=左、az>0=右，SOFA +90度=左须取负映射；SingleRoomSRIR BRIR默认拒绝(rc=3)
-第一批测试项目详述-2026-12-29.md[SQ7L]: F:第一批测试项目详述：Windows/Android/Linux各8项真机测试清单与已定位失败及修复登记 | R:- | A:列三端产物目录与SHA256SUMS校验、通用前置与失败取证；W-01~08覆盖安装器退出码、VAIO、VM/APO/ASIO等；记录12-29首轮实测失败与85b2a59fe及722946f2c两轮修复和待真机复测项 | S:本轮三端包均未在真机完成安装与音频验收，清单不是已通过结论；%ERRORLEVEL%在cmd解析期展开，退出码须用cmd /v:on的!ERRORLEVEL!或PowerShell -PassThru读取
+第一批测试项目详述-2026-12-29.md[SQ7L]: F:第一批测试项目详述：Windows/Android/Linux各8项真机测试清单与八轮owner反馈修复登记 | R:- | A:三端各8项清单；记录12-29~31八轮反馈：W-01静默退出码三轮修复后四轮通过；W-02矩阵L-9重裁定加7.1项目序加ASIO v5引擎宽解耦后通过；W-04通过；W-05修4.0引擎宽与viz重映射待复测；W-06经一路一参数澄清撤广播后通过；W-07修BUG-S04矩阵HRIR；W-08 MilkDrop白名单排序与大EEL夹具；L-07自研SNI托盘待实拍；A-02新增rootless附加；A-05修AudioTrack clients段头；A-08紧凑控件与触摸编辑 | S:退出码须用cmd/v:on或PowerShell-PassThru读取；真机未验项不得写成已通过
 编辑器分段段落架构-立项-2026-12-28.md[SG7L]: F:编辑器分段段落架构立项与首期实施：大单行脚本按8KB分段TextPainter排版与隐藏EditableText代理 | R:- | A:shouldUseSegmentedEditor在文本≥64KB且无换行时启用，普通多行仍走TextField；RenderSegmentedEditor按8KB切段（避代理对）、每段TextPainter且只绘视口相交段；EelSyntaxHighlighter全文runs再按段切片；不可见超宽EditableText代理IME、剪贴板与撤销栈 | S:输入换行后切回TextField、删掉换行后切回分段编辑器；多行全量替换、跨段选区与IME组合态完善列为后续阶段
 调试体系与控件实测-2026-11-01.md[SG4T]: F:记录DebugTrace统一调试总线、UI交互与DSP回执关联、JSONL/HUD及命令行启动 | R:code:app/auradsp_app/lib/core/debug/debug_trace.dart,code:tools/probes/debug/README.md | A:现行控件事件为control.hit单通道，带稳定id与几何；参数回执另经param.send/engine.ack，工具已迁tools/probes/debug | S:音频RT线程禁止日志；调试总线默认关闭，禁用时不得创建文件、定时器或格式化字符串
 VAIO-WASAPI-2x2组合模型方案-2026-11-23.md[SU5S]: F:VAIO/WASAPI 2×2组合模型方案：输入输出双轴独立二选一、四格行为矩阵与S1至S5分段实施计划 | R:code:docs/20-执行/r65细节方案-ASIO遥测-VB双修-MilkDrop内置-2026-11-23.md | A:三点业主裁定（镜像目标沿用WASAPI输出选择、监听开关仅VAIO输出存在、内录对象为输入选择器扬声器）与四格验收口径 | S:关键新工程量是VAIO入加VAIO出格的处理后回写录制通道，原驱动无此通道不得假装镜像等价
@@ -1563,7 +1564,7 @@ README.md[SG3T]: F:归档区说明：已完结方案与计划的存放口径，�
 归档清单.md[SG3T]: F:归档清单：两批共54件逐件归档理由（首批44件、2026-12-29第二批10件） | R:code:docs/90-归档/README.md | A:第二批10件均为已完成/已被取代/实施已收口的方案调研与实施记录；带日期收口与审查记录原地保留30-审查，ADR/forensics/ui-redesign不动 | S:仍含真机待验或后续阶段的立项保留原目录
 
 ===D:/temp_desktop/Proj/JamesDSP/docs/===
-README.md[SG7L]: F:docs导航入口，说明真相源、ADR、方案规划、回顾审查、历史证据与归档分区 | R:code:docs/00-总览/项目架构与开发规范.md,code:docs/00-总览/产品架构总览.md,code:docs/40-回顾/代码审查登记-2026-12-12.md,code:AGENT.md | A:按主题链接架构决策、实施计划与审查记录，标明活文档与历史快照；2026-12-29补登12-27~29现行执行/审查/回顾文档与待处理列表活文档，并新增90-归档第二批10件逐项链接；带日期收口/审查原地保留30-审查 | S:新增文档须同步索引；dated历史不原地改写，大量文档更新后手跑链接检查
+README.md[SG7L]: F:docs导航入口，说明真相源、ADR、方案规划、回顾审查、历史证据与归档分区 | R:code:docs/00-总览/项目架构与开发规范.md,code:docs/00-总览/产品架构总览.md,code:docs/40-回顾/代码审查登记-2026-12-12.md,code:AGENT.md | A:按主题链接架构决策、实施计划与审查记录，标明活文档与历史快照；2026-12-29补登12-27~29现行执行/审查/回顾文档与待处理列表活文档，并新增90-归档第二批10件逐项链接；带日期收口/审查原地保留30-审查；2027-01-01登记真相源体系元规范于§1表首 | S:新增文档须同步索引；dated历史不原地改写；活文档0missing为硬要求，大量更新后手跑check_doc_links未跑不得声称完成
 源码重组与目录规范方案-2026-10-13.md[SU5S]: F:源码重组与目录规范方案（2026-10-13）：只规划不执行的目录治理蓝图 | R:- | A:归档方案，后续重构的依据 | S:-
 
 ===D:/temp_desktop/Proj/JamesDSP/docs/adr/===
