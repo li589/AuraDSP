@@ -1,13 +1,13 @@
 {
   "version": 1,
   "created_at": "2026-11-21T02:23:05Z",
-  "updated_at": "2027-01-01T09:48:26Z",
+  "updated_at": "2027-01-01T09:57:27Z",
   "files": {
     ".ai/README.md": {
       "role": "index",
-      "sha256": "a84d3d6e6d058bf5b76b86926e87994a0c10b805c26a2d05317664996d33b5c5",
-      "size": 2531,
-      "normalized_sha256": "2599df293e392ba8ed00c5e94be1c8595a898b3aea1d70ffd9db122489400620"
+      "sha256": "1b975074b2dfc3a0b5ac48be5fdd0651071e2b267376e1d0e2efedbdd5746d4a",
+      "size": 3092,
+      "normalized_sha256": "ecabf085c4d0d5330cb0d1ad987dcfd7bf31541b4f444587dbc48b56d752f1c0"
     },
     ".ai/memory/2026-10-08.md": {
       "role": "index",
@@ -287,15 +287,21 @@
     },
     ".ai/memory/MEMORY.md": {
       "role": "index",
-      "sha256": "d4d007662c2b992af7de595da40082e0e60212b442caee5401eb19bba84a2c15",
-      "size": 106748,
-      "normalized_sha256": "d4d007662c2b992af7de595da40082e0e60212b442caee5401eb19bba84a2c15"
+      "sha256": "77959af42d331a7c678140acceca8cda5fe12658e4ed5d5214b8975cf8847832",
+      "size": 108047,
+      "normalized_sha256": "77959af42d331a7c678140acceca8cda5fe12658e4ed5d5214b8975cf8847832"
     },
     ".ai/rules/code_cognition_read_scope.md": {
       "role": "index",
       "sha256": "70d8ec1e176c5c49ba3955739382d8fd4d09e91199eae3ce5ca495d9b79c4b34",
       "size": 3442,
       "normalized_sha256": "70d8ec1e176c5c49ba3955739382d8fd4d09e91199eae3ce5ca495d9b79c4b34"
+    },
+    ".ai/rules/doc_memory_norms.md": {
+      "role": "index",
+      "sha256": "f3407708e3a4f1ef6b65337fbfde2f53b6ae309c82041c115821bc5ad6994246",
+      "size": 3840,
+      "normalized_sha256": "f3407708e3a4f1ef6b65337fbfde2f53b6ae309c82041c115821bc5ad6994246"
     },
     ".ai/rules/ui_design_spec.md": {
       "role": "index",
@@ -395,9 +401,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "3b17f43f4dbcb608893aac447a0631e97725a028a28bd107791c3917b691de5a",
-      "size": 1296236,
-      "normalized_sha256": "3b17f43f4dbcb608893aac447a0631e97725a028a28bd107791c3917b691de5a"
+      "sha256": "0f245502b9bf8f07ff57e4ac78f253c22b9c629b1f4855bfa23cdbfb1edba672",
+      "size": 1297631,
+      "normalized_sha256": "0f245502b9bf8f07ff57e4ac78f253c22b9c629b1f4855bfa23cdbfb1edba672"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -7970,9 +7976,9 @@
     },
     "docs/00-总览/文档真相源规范-2027-01-01.md": {
       "role": "index",
-      "sha256": "0a09d2ebc0a7d0bdbc9a8cffc5c9a9d24ab488908cf0f9c36591988f794879aa",
-      "size": 12105,
-      "normalized_sha256": "0a09d2ebc0a7d0bdbc9a8cffc5c9a9d24ab488908cf0f9c36591988f794879aa"
+      "sha256": "5a737748cf8c9e8e525410d8b9b7794f391c10bddc3abeebe2fd2973d76748cf",
+      "size": 12608,
+      "normalized_sha256": "5a737748cf8c9e8e525410d8b9b7794f391c10bddc3abeebe2fd2973d76748cf"
     },
     "docs/00-总览/真机测试项目单规范-2027-01-01.md": {
       "role": "index",
