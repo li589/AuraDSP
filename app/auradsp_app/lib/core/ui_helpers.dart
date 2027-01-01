@@ -331,20 +331,31 @@ class InfoBadge extends StatefulWidget {
   /// 气泡最大宽度（默认 380）
   final double maxWidth;
 
+  /// A-08：手机窄屏紧凑面板内使用（命中盒 28/32 档而非孤立图标 48），
+  /// 避免抽屉等密集设置面板每一行被问号徽标撑到 48 高。
+  final bool compact;
+
   const InfoBadge({
     super.key,
     required this.message,
     this.size = 15.0,
     this.preferBelow = true,
     this.maxWidth = 380,
+    this.compact = false,
   });
 
   /// 布局侧使用的命中盒宽度（与 build 内部同一口径）：触屏取 Material
   /// 最小触控目标 48，指针为视觉直径 + 4×2 透明外衬（细审 #19：外部按
   /// 20 估算会让 LabeledChoiceRow 在窄屏误走单行分支而溢出）。
-  static double hitWidth(BuildContext context, {double size = 15.0}) =>
+  static double hitWidth(
+    BuildContext context, {
+    double size = 15.0,
+    bool compact = false,
+  }) =>
       context.usesTouchInput
-          ? AuraTouchTargets.iconButton
+          ? (compact && context.isMobile
+              ? context.compactTouchTargetAtLeast(28)
+              : AuraTouchTargets.iconButton)
           : size + AuraSpace.xs * 2;
 
   @override
@@ -530,9 +541,11 @@ class _InfoBadgeState extends State<InfoBadge> {
     final p = paletteOf(context);
     final isVisible = HelpVisibilityScope.isVisibleOf(context);
     // R7：触屏按 Material 最小触控目标 48；指针沿用 15+4×2=23 的紧凑外衬。
-    final hit = context.usesTouchInput
-        ? AuraTouchTargets.iconButton
-        : widget.size + AuraSpace.xs * 2;
+    final hit = InfoBadge.hitWidth(
+      context,
+      size: widget.size,
+      compact: widget.compact,
+    );
 
     // 移动端淡出隐藏时若浮层仍在，安全关闭浮层
     if (!isVisible && _entry != null) {

@@ -29,6 +29,10 @@
  12. Root 反向上行（2026-12-04）：HAL getNamedParam 暴露 viz.frame（引擎
      auradsp_viz_read）；App 轮询解码并投进 viz 事件；attach 期间屏蔽本地
      引擎 getParams 回读（否则效果器/脚本 0.5s 后自动关闭）。
+ 13. 第 4 种 Rootless 模式「附加」（2026-12-31）：rootless_attach 抓全部
+     应用 + 逐会话静音原声（输出普通媒体流）；DUMP 权限直读会话表或借
+     Shizuku；Shizuku 模式按白名单逐会话静音原声、未就绪回退附加；
+     普通独占副标题/弹框耳机警告；UI 设计约定 §9。
 """
 import os
 import re
@@ -88,6 +92,14 @@ def main():
         APP, "android", "daemon", "src", "com", "auradsp", "watch", "SessionParser.java"))
     shizuku_port = read(os.path.join(LIB, "platform", "port", "shizuku.dart"))
     shizuku_impl = read(os.path.join(LIB, "platform", "android", "shizuku_port_impl.dart"))
+    hidden_api = read(os.path.join(KOTLIN, "HiddenApiExempt.kt"))
+    session_mute = read(os.path.join(KOTLIN, "SessionMuteManager.kt"))
+    proc_mode = read(os.path.join(LIB, "core", "android_processing_mode.dart"))
+    audio_modes = read(os.path.join(LIB, "core", "audio_modes.dart"))
+    capture_port = read(os.path.join(LIB, "platform", "port", "audio_capture.dart"))
+    l10n_en = read(os.path.join(LIB, "l10n", "app_en.arb"))
+    l10n_ja = read(os.path.join(LIB, "l10n", "app_ja.arb"))
+    ui_spec = read(os.path.join(ROOT, ".ai", "rules", "ui_design_spec.md"))
 
     # 1. 权限与服务类型
     check(
@@ -339,10 +351,12 @@ def main():
     settings_tab = read(
         os.path.join(LIB, "features", "settings", "settings_audio_tab.dart"))
     check(
-        "RootEffectBridge 反射构造 AudioEffect（@hide 构造器 + hidden API 豁免，UUID 与模块一致）",
+        "RootEffectBridge 反射构造 AudioEffect（@hide 构造器 + 统一 hidden API 豁免，UUID 与模块一致）",
         "newInstance(TYPE_UUID, IMPL_UUID, priority, sessionId)" in root_bridge
         and "getDeclaredConstructor" in root_bridge
-        and "setHiddenApiExemptions" in root_bridge
+        and "HiddenApiExempt.ensure" in root_bridge
+        and "setHiddenApiExemptions" in hidden_api
+        and "Landroid/media/audiofx/AudioEffect;" in root_bridge
         and "0bed4300-ddd6-11db-8f34-0002a5d5c51b" in root_bridge
         and "a1c9d2e4-7f3b-4b8e-9d21-6e5a4c3b2f10" in root_bridge,
     )
@@ -555,6 +569,87 @@ def main():
         "增强模式副标题已开放语义（非待开放）",
         "androidModeEnhancedDesc" in l10n_zh
         and "待开放" not in l10n_zh.split("androidModeEnhancedDesc")[1][:80],
+    )
+
+    # 14. 第 4 种 Rootless 模式「附加」（A-02 第 8 轮，2026-12-31）
+    check(
+        "rootless_attach 进入模式枚举（6 模式 + 4 个 Rootless 磁贴）",
+        "rootlessAttach('rootless_attach')" in proc_mode
+        and "'rootless_attach'" in audio_modes
+        and "rootlessAttach" in proc_mode
+        and "mutesSessions" in proc_mode,
+    )
+    check(
+        "附加模式声明 DUMP 权限（tools:ignore 标注，与 RootlessJamesDSP 同路径）",
+        'android.permission.DUMP' in manifest
+        and 'tools:ignore="ProtectedPermissions"' in manifest,
+    )
+    check(
+        "SessionDump 直读 audio_policy（DUMP 探测 + ServiceManager/dumpAsync 反射 + usage 过滤）",
+        "fun hasDumpPermission" in session_dump
+        and "fun dumpDirect" in session_dump
+        and "ServiceManager" in session_dump
+        and "dumpAsync" in session_dump
+        and "fun isRecordableUsage" in session_dump
+        and "USAGE_MEDIA" in session_dump,
+    )
+    check(
+        "HiddenApiExempt 累计豁免 + 双重反射（setHiddenApiExemptions 不被后调用冲掉）",
+        "object HiddenApiExempt" in hidden_api
+        and "LinkedHashSet<String>" in hidden_api
+        and "setHiddenApiExemptions" in hidden_api
+        and "forName" in hidden_api,
+    )
+    check(
+        "SessionMuteManager 逐会话静音原声（DP -200dB 优先 + 隐藏 Volume 回退 + 控制广播 + 轮询）",
+        "object SessionMuteManager" in session_mute
+        and "DynamicsProcessing" in session_mute
+        and "setInputGainAllChannelsTo(-200f)" in session_mute
+        and "09e8ede0-ddde-11db-b4f6-0002a5d5c51b" in session_mute
+        and "registerAudioPlaybackCallback" in session_mute
+        and "ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION" in session_mute
+        and "POLL_INTERVAL_MS" in session_mute,
+    )
+    check(
+        "捕获服务透传 muteSessions 并全路径停止静音（停止/异常/销毁）",
+        "EXTRA_MUTE_SESSIONS" in service
+        and "SessionMuteManager.start(" in service
+        and service.count("SessionMuteManager.stop()") >= 3
+        and '"muteSessions"' in activity
+        and "'muteSessions'" in capture
+        and "bool muteSessions" in capture_port,
+    )
+    check(
+        "Dart 附加模式状态机：全部应用 + muteSessions + 可选 Shizuku 补 DUMP",
+        "targetMode == 'rootless_attach'" in state_android
+        and "muteSessions = true" in state_android
+        and "grantSessionDump" in state_android
+        and "muteSessions: muteSessions" in state_android
+        and "dumpGranted" in shizuku_port
+        and "dumpGranted" in shizuku_impl,
+    )
+    check(
+        "Shizuku 模式按白名单逐会话静音原声；未就绪回退附加",
+        "captureUids = List<int>.from(config.androidCaptureUids)" in state_android
+        and "muteSessions = true" in state_android
+        and "noticeExclusiveFallbackShizuku" in state_android
+        and "noticeCaptureSelectedApps" in state_android,
+    )
+    check(
+        "普通独占文案 + 耳机警告（三语 arb）与设计约定 §9",
+        "利用通知或闹铃通道独占输出" in l10n_zh
+        and "exclusiveNoticeHeadphone" in l10n_zh
+        and "exclusiveNoticeHeadphone" in l10n_en
+        and "exclusiveNoticeHeadphone" in l10n_ja
+        and "androidModeAttach" in l10n_zh
+        and "androidAttachDumpAdb" in l10n_zh
+        and "Android Rootless 模式文案与说明约定" in ui_spec,
+    )
+    check(
+        "Shizuku 定位为按应用附加（文案不再声称无法静音原声/只能重叠）",
+        "只处理勾选的应用并静音原声" in l10n_zh
+        and "逐会话静音原声" in l10n_zh
+        and "per-app 真替换留给 Root 增强" not in l10n_zh,
     )
 
     check("全部被读源文件存在且非空（缺失不回空串假绿）",

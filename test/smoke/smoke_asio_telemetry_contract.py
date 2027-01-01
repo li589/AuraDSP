@@ -51,7 +51,7 @@ dart_asio = read(DART_ASIO)
 # ---- 契约头 ----
 check("telemetry name", "AuraDSP_AsioDriverTelemetry" in shared)
 check("telemetry magic AADT", "0x54444141" in shared)
-check("telemetry version 4", "ASIO_DRIVER_TELEMETRY_VERSION 4u" in shared)
+check("telemetry version 5", "ASIO_DRIVER_TELEMETRY_VERSION 5u" in shared)
 check("spectrum fields v2",
       "spectrum[32]" in shared and "eqInSpectrum[32]" in shared)
 check("per-channel peak fields v3",
@@ -62,8 +62,12 @@ check("v2/v3 offsets remain pinned (static_assert)",
       "offsetof(AsioDriverTelemetryBlock, peakInCh) == 520u" in shared and
       "offsetof(AsioDriverTelemetryBlock, peakOutCh) == 552u" in shared)
 check("v4 request token tail pinned (static_assert)",
-      "offsetof(AsioDriverTelemetryBlock, requestSeq) == 584u" in shared and
-      "sizeof(AsioDriverTelemetryBlock) == 592u" in shared)
+      "offsetof(AsioDriverTelemetryBlock, requestSeq) == 584u" in shared)
+check("v5 engine geometry tail pinned (static_assert)",
+      "offsetof(AsioDriverTelemetryBlock, engineChannels) == 588u" in shared and
+      "offsetof(AsioDriverTelemetryBlock, engineMode) == 592u" in shared and
+      "offsetof(AsioDriverTelemetryBlock, engineReady) == 596u" in shared and
+      "sizeof(AsioDriverTelemetryBlock) == 600u" in shared)
 check("block fits one page (static_assert)",
       "sizeof(AsioDriverTelemetryBlock) <= ASIO_DRIVER_TELEMETRY_BYTES" in shared)
 
@@ -82,6 +86,11 @@ check("driver publishes per-channel peaks v3",
       "m_telemetry->peakInCh" in driver and
       "m_telemetry->peakOutCh" in driver and
       "telePeakOutCh[c]" in driver)
+check("driver publishes engine geometry v5",
+      "m_telemetry->engineChannels" in driver and
+      "m_telemetry->engineMode" in driver and
+      "m_telemetry->engineReady" in driver and
+      "RequestedEngineChannels(" in driver)
 check("driver writes telemetry version unconditionally (r65)",
       "m_telemetry->version = ASIO_DRIVER_TELEMETRY_VERSION;" in driver)
 check("driver echoes init-captured channel request token",
@@ -113,12 +122,18 @@ check("reader frames u64 pair",
 check("reader synthesizes asio viz",
       "'backend': 'asio'" in dart_asio and "'evt': 'viz'" in dart_asio)
 check("reader stale-heartbeat liveness gate", "_staleTicks <= 15" in dart_asio)
-check("reader accepts versions 1..4",
-      "version < 1 || version > 4" in dart_asio)
-check("reader parses request token only for v4",
+check("reader accepts versions 1..5",
+      "version < 1 || version > 5" in dart_asio)
+check("reader parses request token for v4+",
       "AsioTelemetrySnapshot.tryRead(" in dart_asio and
-      "version == 4" in dart_asio and
+      "version >= 4" in dart_asio and
       "readU32(146)" in dart_asio)
+check("reader parses engine geometry for v5+",
+      "version >= 5" in dart_asio and
+      "readU32(147)" in dart_asio and
+      "readU32(148)" in dart_asio and
+      "readU32(149)" in dart_asio and
+      "engineChAfter" in dart_asio)
 check("reader validates a coherent identity/liveness snapshot",
       "writerPidAfter" in dart_asio and
       "requestSeqAfter" in dart_asio and
@@ -130,7 +145,10 @@ check("reader forwards writer identity and raw driver running",
 check("reader consumes the coherent snapshot for dawCh",
       "'dawCh': snapshot.dawCh" in dart_asio)
 check("reader per-channel levels from f32[138] (peakOutCh)",
-      "_f32![138 + c]" in dart_asio and "dawCh >= 2 && dawCh <= 8" in dart_asio)
+      "_f32![138 + c]" in dart_asio and "chSource >= 2 && chSource <= 8" in dart_asio)
+check("reader interprets per-channel levels by engineChannels",
+      "snapshot.engineCh" in dart_asio and
+      "chCount = chSource" in dart_asio)
 
 print("RESULT:", "FAIL " + ",".join(fails) if fails else "PASS")
 sys.exit(1 if fails else 0)

@@ -10,12 +10,20 @@ import 'package:auradsp_app/core/state.dart';
 import 'package:auradsp_app/core/theme.dart';
 import 'package:auradsp_app/core/ui_helpers.dart';
 import 'package:auradsp_app/features/liveprog_page.dart';
+import 'package:auradsp_app/features/visualizer/models/visualizer_themes.dart';
 import 'package:auradsp_app/features/visualizer/models/visualizer_types.dart';
 import 'package:auradsp_app/features/visualizer/views/visualizer_hud.dart';
 import 'package:auradsp_app/features/visualizer/views/visualizer_hud_buttons.dart';
+import 'package:auradsp_app/features/visualizer/controllers/peak_physics_engine.dart';
+import 'package:auradsp_app/features/visualizer/controllers/waveform_synthesizer.dart';
+import 'package:auradsp_app/features/visualizer/views/visualizer_db_scale.dart';
+import 'package:auradsp_app/features/visualizer/views/visualizer_drawer.dart';
+import 'package:auradsp_app/features/visualizer/views/visualizer_drawer_widgets.dart';
+import 'package:auradsp_app/features/visualizer/views/visualizer_viewport.dart';
 import 'package:auradsp_app/features/visualizer/views/visualizer_stage.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 import 'package:auradsp_app/ui/chrome.dart';
+import 'package:auradsp_app/ui/widgets.dart' show FreqAxis;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -258,6 +266,145 @@ void main() {
       final size = tester.getSize(find.byKey(ValueKey(id)));
       expect(size.height, closeTo(32, 0.01), reason: '$id 高度应压到 32');
     }
+  });
+
+
+  testWidgets('A-08：360dp 浮岛菜单 Native/MilkDrop 切换条继续压到 32', (
+    tester,
+  ) async {
+    _setNarrowViewport(tester);
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        theme: _compactTheme(),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.bottomCenter,
+            child: VisualizerHud(
+              config: const VisualizerConfig(style: VisualizerStyle.bars),
+              displayMode: VisualizerDisplayMode.restore,
+              visible: true,
+              onStyleChanged: (_) {},
+              onDisplayModeChanged: (_) {},
+              onToggleLyrics: () {},
+              onOpenDrawer: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(VisualizerStyleDropdownButton));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final tabs = find.byType(CategoryTabButton);
+    expect(tabs, findsNWidgets(2));
+    for (final i in [0, 1]) {
+      final size = tester.getSize(tabs.at(i));
+      expect(size.height, closeTo(32, 0.6),
+          reason: '窄屏 Native/MilkDrop 切换按钮高度应压到 32');
+    }
+  });
+
+  testWidgets('A-08：360dp 高级可视化抽屉窄屏按钮/选项/开关纵向收紧', (
+    tester,
+  ) async {
+    _setNarrowViewport(tester);
+    tester.view.physicalSize = const Size(360, 1800);
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        theme: _compactTheme(),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.centerRight,
+            child: VisualizerConfigDrawer(
+              config: const VisualizerConfig(),
+              onConfigChanged: (_) {},
+              onClose: () {},
+              onResetToDefaults: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    final scopeSeg = tester.getSize(find.byType(SegmentedButton<bool>));
+    expect(scopeSeg.height, lessThanOrEqualTo(34),
+        reason: '设置范围分段按钮窄屏应收紧');
+    final chip = tester.getSize(find.byType(ChoiceChip).first);
+    expect(chip.height, lessThanOrEqualTo(34),
+        reason: '主题选项 chip 窄屏应收紧');
+    final toggle = tester.getSize(find.byType(VisualizerDrawerToggleRow).first);
+    expect(toggle.height, lessThanOrEqualTo(38),
+        reason: '开关行窄屏应收紧');
+    final footer = tester.getSize(find.byType(OutlinedButton));
+    expect(footer.height, lessThanOrEqualTo(34),
+        reason: '底部复位按钮窄屏应收紧');
+  });
+
+  testWidgets('A-08：360dp 原生频谱右侧纵轴刻度收紧边距', (tester) async {
+    _setNarrowViewport(tester);
+    final time = ValueNotifier<double>(0.0);
+    final spectrum = ValueNotifier<List<double>>(
+      List<double>.filled(64, 0.2),
+    );
+    final levelL = ValueNotifier<double>(-12.0);
+    final levelR = ValueNotifier<double>(-12.0);
+    addTearDown(time.dispose);
+    addTearDown(spectrum.dispose);
+    addTearDown(levelL.dispose);
+    addTearDown(levelR.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        theme: _compactTheme(),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: SizedBox(
+            width: 360,
+            height: 300,
+            child: VisualizerCanvasViewport(
+              time: time,
+              spectrum: spectrum,
+              levelL: levelL,
+              levelR: levelR,
+              config: const VisualizerConfig(
+                style: VisualizerStyle.bars,
+                showGrid: true,
+                showDbScale: true,
+              ),
+              palette: VisualizerPalette.resolve(
+                VisualizerColorTheme.neonCyber,
+                auraDark,
+              ),
+              peakEngine: PeakPhysicsEngine(),
+              waveformSynth: WaveformSynthesizer(),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+
+    final scale = tester.getRect(find.byType(VisualizerDbScale));
+    expect(scale.width, closeTo(22, 0.1));
+    expect(scale.right, lessThanOrEqualTo(360 - 8 + 0.5),
+        reason: '右侧刻度列不应吃掉桌面级 24 外边距');
+    final axis = tester.getRect(find.byType(FreqAxis));
+    expect(scale.left - axis.right, lessThanOrEqualTo(4.5),
+        reason: '频谱与刻度列间距窄屏收紧到 4');
+    expect(axis.width, greaterThanOrEqualTo(314 - 0.5),
+        reason: '窄屏频谱应获得更多横向空间');
   });
 
 }

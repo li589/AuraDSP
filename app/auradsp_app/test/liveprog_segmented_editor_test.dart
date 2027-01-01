@@ -399,6 +399,55 @@ void main() {
       await tester.pump();
     });
 
+    testWidgets('A-08：触摸滑动不聚焦（不弹键盘），单击后才聚焦进入编辑', (
+      tester,
+    ) async {
+      final ctrl = EelSyntaxTextEditingController(text: _bigMultiline());
+      final focus = FocusNode();
+      final scroll = ScrollController();
+      addTearDown(ctrl.dispose);
+      addTearDown(focus.dispose);
+      addTearDown(scroll.dispose);
+      final style = monoOf(auraDark, size: 12.5, color: auraDark.text)
+          .copyWith(height: 1.5);
+      final strut = StrutStyle(
+        fontFamily: style.fontFamily,
+        fontSize: style.fontSize,
+        height: style.height,
+        forceStrutHeight: true,
+      );
+      await tester.pumpWidget(_wrap(SizedBox(
+        width: 600,
+        height: 400,
+        child: SegmentedCodeEditor(
+          controller: ctrl,
+          focusNode: focus,
+          scrollController: scroll,
+          style: style,
+          strutStyle: strut,
+          cursorColor: Colors.white,
+          selectionColor: Colors.blue,
+        ),
+      )));
+      await tester.pumpAndSettle();
+      expect(focus.hasFocus, isFalse);
+
+      final center = tester.getCenter(find.byType(SegmentedCodeEditor));
+      final swipe = await tester.startGesture(center + const Offset(0, 80));
+      await swipe.moveTo(center - const Offset(0, 80));
+      await tester.pump();
+      await swipe.up();
+      await tester.pump();
+      expect(scroll.offset, greaterThan(0), reason: '触摸滑动应滚动脚本');
+      expect(focus.hasFocus, isFalse,
+          reason: '滑动浏览不得聚焦编辑器/弹出键盘');
+
+      await tester.tapAt(center);
+      await tester.pump();
+      expect(focus.hasFocus, isTrue,
+          reason: '单击位置后才聚焦进入编辑');
+    });
+
     testWidgets('键盘上下、PageUp/PageDown 与 Ctrl+A', (tester) async {
       final code = _bigSingleLine();
       final model = AppModel(testing: true);

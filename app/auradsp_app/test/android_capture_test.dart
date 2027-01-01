@@ -37,6 +37,7 @@ class _FakeCapture implements AudioCapturePort {
   int lastRate = -1;
   String? lastOutput;
   bool? lastMuteMedia;
+  bool? lastMuteSessions;
   List<int>? lastUids;
   final StreamController<CaptureStatus> _c =
       StreamController<CaptureStatus>.broadcast();
@@ -64,13 +65,15 @@ class _FakeCapture implements AudioCapturePort {
       int sampleRate = 48000,
       String output = 'music',
       bool muteMedia = false,
-      List<int> uids = const <int>[]}) async {
+      List<int> uids = const <int>[],
+      bool muteSessions = false}) async {
     startCalls++;
     lastHandle = engineHandle;
     lastFrames = frames;
     lastRate = sampleRate;
     lastOutput = output;
     lastMuteMedia = muteMedia;
+    lastMuteSessions = muteSessions;
     lastUids = uids;
     return result;
   }
@@ -93,7 +96,8 @@ class _DeferredCapture extends _FakeCapture {
       int sampleRate = 48000,
       String output = 'music',
       bool muteMedia = false,
-      List<int> uids = const <int>[]}) {
+      List<int> uids = const <int>[],
+      bool muteSessions = false}) {
     startCalls++;
     final c = Completer<CaptureStartResult>();
     pending.add(c);
@@ -295,6 +299,7 @@ void main() {
       expect(fake.canExclusiveCalls, 1);
       expect(fake.lastOutput, 'notification');
       expect(fake.lastMuteMedia, isTrue);
+      expect(fake.lastMuteSessions, isFalse);
       expect(m.captureExclusive, isTrue);
     });
 
@@ -312,7 +317,7 @@ void main() {
       expect(m.captureOn, isFalse);
     });
 
-    test('非 rootless 模式不询问独占，一律混音', () async {
+    test('非 rootless 模式不询问独占，输出走媒体流并逐会话静音原声', () async {
       final fake = _FakeCapture(exclusiveAvailable: true);
       final m = AppModel(testing: true, audioCapture: fake);
       addTearDown(m.dispose);
@@ -322,6 +327,23 @@ void main() {
       expect(fake.canExclusiveCalls, 0);
       expect(fake.lastOutput, 'music');
       expect(fake.lastMuteMedia, isFalse);
+      expect(fake.lastMuteSessions, isTrue);
+    });
+
+    test('rootless_attach：抓全部应用、逐会话静音原声、不压媒体流音量', () async {
+      final fake = _FakeCapture(exclusiveAvailable: true);
+      final m = AppModel(testing: true, audioCapture: fake);
+      addTearDown(m.dispose);
+      m.engineHandle = 0x1234;
+      m.audioMode = 'rootless_attach';
+      await m.togglePower();
+      expect(fake.canExclusiveCalls, 0);
+      expect(fake.startCalls, 1);
+      expect(fake.lastOutput, 'music');
+      expect(fake.lastMuteMedia, isFalse);
+      expect(fake.lastMuteSessions, isTrue);
+      expect(fake.lastUids, isEmpty);
+      expect(m.captureExclusive, isFalse);
     });
 
     test('停止捕获：exclusive 归零', () async {
@@ -365,7 +387,7 @@ void main() {
   });
 
   group('AppModel.togglePower Shizuku（B5b）', () {
-    test('就绪 + 白名单：按 uids 启动捕获（混音，不压媒体）', () async {
+    test('就绪 + 白名单：按 uids 启动捕获并逐会话静音原声', () async {
       final fake = _FakeCapture();
       final m = AppModel(testing: true, audioCapture: fake);
       addTearDown(m.dispose);
@@ -379,9 +401,10 @@ void main() {
       expect(fake.lastUids, [10086, 10010]);
       expect(fake.lastOutput, 'music');
       expect(fake.lastMuteMedia, isFalse);
+      expect(fake.lastMuteSessions, isTrue);
     });
 
-    test('未就绪：回退全量 Rootless（空 uids）并如实提示', () async {
+    test('未就绪：回退全量附加（空 uids + 逐会话静音原声）并如实提示', () async {
       final fake = _FakeCapture();
       final m = AppModel(testing: true, audioCapture: fake);
       addTearDown(m.dispose);
@@ -391,6 +414,7 @@ void main() {
       await m.togglePower();
       expect(fake.startCalls, 1);
       expect(fake.lastUids, isEmpty, reason: '未就绪必须回退全量捕获');
+      expect(fake.lastMuteSessions, isTrue);
     });
 
     test('Root 模式：不发起捕获（走效果 attach，尚未实装）', () async {

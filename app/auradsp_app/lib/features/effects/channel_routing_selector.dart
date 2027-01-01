@@ -308,9 +308,14 @@ class _ChannelRoutingSelectorState extends State<ChannelRoutingSelector> {
             onTap: enabled ? () => _updateMask(_toggleBit(mask, ch.bit)) : null,
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 150),
-              // UX-FX-14：触屏纵 padding 抬到整 chip ≥44 高。
+              // UX-FX-14：触屏纵 padding 抬到整 chip ≥44 高；A-02 手机
+              // 窄屏收紧到 32 档，避免声道路由按钮纵向过高。
               padding: EdgeInsets.symmetric(
-                  horizontal: 8, vertical: context.usesTouchInput ? 14 : 5),
+                horizontal: 8,
+                vertical: context.usesTouchInput
+                    ? (context.isMobile ? 7 : 14)
+                    : 5,
+              ),
               decoration: BoxDecoration(
                 color: isSelected
                     ? p.accent.withValues(alpha: 0.18)
@@ -386,7 +391,11 @@ class _ChannelRoutingSelectorState extends State<ChannelRoutingSelector> {
               : null,
           child: Container(
             padding: EdgeInsets.symmetric(
-                horizontal: 8, vertical: context.usesTouchInput ? 14 : 2),
+              horizontal: 8,
+              vertical: context.usesTouchInput
+                  ? (context.isMobile ? 7 : 14)
+                  : 2,
+            ),
             decoration: BoxDecoration(
               color: isCurrent
                   ? p.accent.withValues(alpha: 0.12)

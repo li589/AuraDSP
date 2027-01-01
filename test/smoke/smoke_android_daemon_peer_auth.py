@@ -115,8 +115,8 @@ check("缺所有者参数直接退出，失败关闭",
 
 daemon_proto = proto_value(daemon, "PROTO_VERSION")
 client_proto = proto_value(client, "DAEMON_PROTO")
-check("PROTO_VERSION 与 DAEMON_PROTO 同为 3（含包 UID 巡检）",
-      daemon_proto == 3 and client_proto == 3,
+check("PROTO_VERSION 与 DAEMON_PROTO 同为 4（含会话段头兼容）",
+      daemon_proto == 4 and client_proto == 4,
       "daemon=%s client=%s" % (daemon_proto, client_proto))
 check("客户端拉起脚本在类名后带本进程 uid",
       re.search(r"append\(DAEMON_CLASS\)\s*\.append\(\" \"\)\.append\("
@@ -146,6 +146,18 @@ session_dump = read(os.path.join(
 check("App 侧 SessionDump 同步排除 audioserver",
       "AID_AUDIOSERVER = 1047" in session_dump
       and "uid == selfUid || uid == AID_AUDIOSERVER" in session_dump)
+check("A-05：会话段头兼容 Players 与 AudioTrack clients",
+      "hasPlayerSection" in session_dump
+      and "AudioTrack" in session_dump
+      and "clients?" in session_dump
+      and "hasPlayerSection" in session_parser
+      and "AudioTrack" in session_parser
+      and "clients?" in session_parser
+      and "SessionDump.hasPlayerSection(dump)" in read(os.path.join(
+          APP, "android", "app", "src", "main", "kotlin", "com", "auradsp",
+          "app", "RootEffectBridge.kt"))
+      and "SessionParser.hasPlayerSection(dump)" in read(os.path.join(
+          DAEMON_DIR, "EffectCore.java")))
 
 check("finding-20 巡检查询包 UID 并限定 owner 用户",
       "pm list packages --user " in watchdog
@@ -309,6 +321,36 @@ public final class PeerAuthDriver {
               SessionParser.isExcludedUid(owner, owner)
               && SessionParser.isExcludedUid(1047, owner)
               && !SessionParser.isExcludedUid(1000, owner));
+        check("SessionParser.hasPlayerSection accepts legacy Players",
+              SessionParser.hasPlayerSection(dump));
+        final String modernDump =
+            "AudioTrack clients (1):\n"
+            + "1. Port ID: 176; Session ID: 113; uid 10345; State: Inactive\n"
+            + "AUDIO_FORMAT_PCM_16_BIT; 48000; Channel mask: 0x3\n"
+            + "Attributes: { Content type: AUDIO_CONTENT_TYPE_MUSIC Usage: AUDIO_USAGE_MEDIA Source: AUDIO_SOURCE_DEFAULT Flags: 0x900 Tags: }\n";
+        check("SessionParser.hasPlayerSection accepts AudioTrack clients",
+              SessionParser.hasPlayerSection(modernDump));
+        check("SessionParser.hasPlayerSection rejects unrelated output",
+              !SessionParser.hasPlayerSection("Error: permission denied"));
+        java.util.List<SessionParser.Entry> modernParsed =
+            SessionParser.parse(modernDump, owner, pkgOfUid);
+        check("SessionParser parses modern AudioTrack clients layout",
+              modernParsed.size() == 1
+              && modernParsed.get(0).sessionId == 113
+              && modernParsed.get(0).uid == 10345
+              && modernParsed.get(0).packageName.equals("com.example.player"));
+        final String legacyClientsDump =
+            "AudioTrack Clients:\n"
+            + " Client 1:\n"
+            + " - Port Id: 18 Session Id: 129 UID: 10345\n"
+            + " - Format: 00000001 Sampling rate: 44100 Channels: 00000003\n"
+            + " - Attributes: { Content type: AUDIO_CONTENT_TYPE_MUSIC Usage: AUDIO_USAGE_MEDIA Source: AUDIO_SOURCE_DEFAULT Flags: 0xc00 Tags: }\n";
+        java.util.List<SessionParser.Entry> legacyClientsParsed =
+            SessionParser.parse(legacyClientsDump, owner, pkgOfUid);
+        check("SessionParser parses AudioTrack Clients legacy layout",
+              legacyClientsParsed.size() == 1
+              && legacyClientsParsed.get(0).sessionId == 129
+              && legacyClientsParsed.get(0).uid == 10345);
 
         if (fails == 0) {
             System.out.println("==== ALL PASS (fail=0)");
@@ -357,6 +399,11 @@ EXPECTED_PASS = (
     "SessionParser keeps system uid 1000",
     "SessionParser keeps root uid 0 when selfUid is app",
     "SessionParser.isExcludedUid matches owner and audioserver",
+    "SessionParser.hasPlayerSection accepts legacy Players",
+    "SessionParser.hasPlayerSection accepts AudioTrack clients",
+    "SessionParser.hasPlayerSection rejects unrelated output",
+    "SessionParser parses modern AudioTrack clients layout",
+    "SessionParser parses AudioTrack Clients legacy layout",
 )
 # 反向对照必须红在这些判别断言上（编译失败、驱动没跑起来不算信号活）。
 DISCRIMINATING_ALWAYS_ALLOW = (

@@ -181,3 +181,14 @@ core/desktop/windows/build-x86/
 # work/ 放原始采样、临时构建、对照截图，不入库；outputs/ 结论文档正常入库。
 test/date/**/work/
 
+# --- 空间音频测试资产（2026-12-31） ---
+# test/data/Spatial Sound Test Audio/：公开 HRIR/BRIR/SOFA 数据集下载物
+# （约 760MB；许可各自独立，含 CC BY-SA 传染条款）。按「仓库不内置第三方
+# HRIR」原则不入库，本地用 tools/run.py spatial-catalog / spatial-pack 重建。
+test/data/Spatial Sound Test Audio/
+# test/data/my_hrir_profile/：由上述数据集生成/复制的 AuraDSP 导入 profile
+# （manifest.json + WAV 副本），同样不入库，用 spatial-hrir build 重建。
+# my_hrir_profile_*：SADIE H3 全周天（含南北极）等派生 profile 同理忽略。
+test/data/my_hrir_profile/
+test/data/my_hrir_profile_*/
+

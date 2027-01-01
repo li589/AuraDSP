@@ -276,6 +276,15 @@ check("driver no longer pins count to stream width",
       "int nCh = (int)m_channels;\n    m_engineLoader.SetParam" not in driver)
 check("driver telemetry in engine order",
       "chmap_stream_pos(engCh, (int)ch, c)" in driver)
+check("driver telemetry publishes engine geometry v5",
+      "m_telemetry->engineChannels" in driver and
+      "m_telemetry->engineMode" in driver and
+      "m_telemetry->engineReady" in driver)
+check("driver resolves manual engine width from channels.countMode/count",
+      "RequestedEngineChannels(" in driver and
+      '"channels.countMode"' in driver and
+      '"channels.count"' in driver and
+      "ClampEngineChannels((int)streamChannels)" in driver)
 check("header endpoint seq slot documented", "reserved1[0]" in shared)
 check("publisher bumps endpoint seq", "bumpEndpointSeq" in dart_asio)
 check("isolate routes endpoint seq command",

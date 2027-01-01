@@ -61,7 +61,12 @@ extension AudioModesState on AppModel {
         _systemFxOpGen++;
       }
     }
-    if (enteringRoot || enteringSystemFx) {
+    final enteringCaptureMode = valid == 'rootless' ||
+        valid == 'rootless_attach' ||
+        valid == 'rootless_shizuku';
+    if (enteringRoot ||
+        enteringSystemFx ||
+        (enteringCaptureMode && audioMode != valid)) {
       if (captureOn || _captureStarting) {
         unawaited(_stopCaptureQuiet());
       } else {

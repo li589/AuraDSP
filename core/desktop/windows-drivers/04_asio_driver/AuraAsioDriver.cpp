@@ -161,6 +161,20 @@ int ClampEngineChannels(int ch) {
     return (ch + 1) & ~1;
 }
 
+// 虚拟 ASIO 引擎宽度：流宽由驱动档位（m_channels）决定，手动档位时
+// App 参数串 channels.count（仅 countMode=1）可让引擎以不同宽度工作，
+// 由泵的 chmap 适配层在流宽与引擎宽之间 gather/scatter/fold。自动档
+// 或参数缺席时回落到流宽，保持旧行为。
+int RequestedEngineChannels(const std::string& params, long streamChannels) {
+    const int countMode = ParseParamInt(params, "channels.countMode", 0);
+    const int count = ParseParamInt(params, "channels.count", 0);
+    if (countMode == 1 &&
+        (count == 2 || count == 4 || count == 6 || count == 8)) {
+        return count;
+    }
+    return ClampEngineChannels((int)streamChannels);
+}
+
 }  // namespace
 
 AuraAsioDriver::AuraAsioDriver() {
@@ -350,13 +364,12 @@ void AuraAsioDriver::FinishEngineSetup() {
         m_engineFault.store(true, std::memory_order_release);
     }
     if (m_engineFault.load(std::memory_order_acquire)) return;
-    // [修复 2026-12-11 ASIO BR/BL] 引擎宽度必须以驱动档位 m_channels 为权威
-    // （=泵采集/分发用的 ch）。参数串 channels.count 若与 m_channels 分叉（如
-    // 运行的 App 当前 UI 档位与 DAW 协商档位不一致），旧实现会让引擎宽度跟随
-    // 参数串、把 8 声道流请求成 4 声道引擎——8 声道流被按 4 声道处理，BR/BL
-    // 丢失（user 实测"首次 BR/BL 不亮、重启 REAPER 恢复"）。宽度变更应由
-    // registry（→m_channels）驱动，不由参数串单方覆盖。
-    const int channels = ClampEngineChannels((int)m_channels);
+    // W6（2026-12-31 第 8 轮恢复）：流宽与引擎宽解耦。流宽 m_channels 来自
+    // 驱动档位；手动档位下 App 参数串 channels.count 决定引擎宽度，泵用
+    // chmap gather/scatter/fold 适配（8 宽流 + 4 宽引擎时 BL/BR 位于流
+    // 6/7，不再被当成前 4 位把 C/LFE 显示成 BL/BR）。自动档/无参数时引擎
+    // 宽随流宽，保持旧行为。
+    const int channels = RequestedEngineChannels(paramsSnapshot, m_channels);
     const int mode = ParseParamInt(paramsSnapshot, "channels.mode", 0) != 0
                          ? 1
                          : 0;
@@ -772,6 +785,10 @@ void AuraAsioDriver::OpenTelemetry() {
     m_telemetry->writerPid = GetCurrentProcessId();
     // token 是 init 生命周期快照；start 只回显。
     m_telemetry->requestSeq = m_channelRequestSeq;
+    // v5：泵首块发布前先标未就绪，避免复用旧块时残留上一实例的引擎几何。
+    m_telemetry->engineChannels = 0;
+    m_telemetry->engineMode = 0;
+    m_telemetry->engineReady = 0;
 }
 
 void AuraAsioDriver::CloseTelemetry() {
@@ -888,12 +905,10 @@ void AuraAsioDriver::PullParamsFromBlock() {
             m_pendingStrings[s] = strSnapshot[s];
         }
     }
-    // [修复 2026-12-11 ASIO BR/BL] 引擎宽度恒按驱动档位 m_channels，不被参数串
-    // channels.count 分叉覆盖。旧实现取参数串 count，运行中的 App 若写与 DAW
-    // 协商档位不一致的 count（如 App UI=4、DAW=8），会把引擎拉成 4 声道，8 声道
-    // 流被按 4 声道处理、BR/BL 丢失（user 实测"首次不亮、重启 REAPER 恢复"）。
-    // 宽度变更由 registry（→m_channels）驱动；mode 仍可由参数串控制。
-    const int requestedChannels = ClampEngineChannels((int)m_channels);
+    // W6（2026-12-31 第 8 轮恢复）：手动档位 channels.count 可实时改变
+    // DAW 进程内引擎宽度，由泵的 chmap 适配层在流宽/引擎宽之间转换；
+    // 自动档或无 countMode 时引擎宽随流宽 m_channels。
+    const int requestedChannels = RequestedEngineChannels(snapshot, m_channels);
     const int requestedMode =
         ParseParamInt(snapshot, "channels.mode", 0) != 0 ? 1 : 0;
     // W7：端点序号变化即请求重开汇（reserved1[0]，旧 App 恒 0 不触发）。
@@ -1374,6 +1389,15 @@ DWORD AuraAsioDriver::PumpLoop() {
                 std::memset(m_telemetry->eqInSpectrum, 0,
                             sizeof(m_telemetry->eqInSpectrum));
             }
+            // v5：引擎侧活动几何/就绪，UI 按 engineChannels 解释逐声道峰值。
+            m_telemetry->engineChannels =
+                geometryReady ? (uint32_t)engCh : 0u;
+            m_telemetry->engineMode =
+                geometryReady ? (uint32_t)m_channelMode : 0u;
+            m_telemetry->engineReady =
+                (geometryReady && m_engine &&
+                 !m_engineFault.load(std::memory_order_acquire))
+                    ? 1u : 0u;
             m_telemetry->updateSeq++;
         }
 

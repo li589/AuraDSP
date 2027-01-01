@@ -474,8 +474,8 @@ class AsioParamPublisher {
   }
 }
 
-/// v1..v4 遥测的一次一致性快照。身份、token、running 与 dawCh 在拷贝
-/// 前后必须完全一致；版本或 updateSeq 变化时整轮放弃，绝不拼半新半旧。
+/// v1..v5 遥测的一次一致性快照。身份、token、running、dawCh 与引擎
+/// 几何在拷贝前后必须完全一致；版本或 updateSeq 变化时整轮放弃。
 class AsioTelemetrySnapshot {
   const AsioTelemetrySnapshot({
     required this.version,
@@ -485,6 +485,9 @@ class AsioTelemetrySnapshot {
     required this.heartbeat,
     required this.sampleRate,
     required this.dawCh,
+    required this.engineCh,
+    required this.engineMode,
+    required this.engineReady,
     required this.bufferSize,
     required this.frames,
     required this.peakIn,
@@ -502,6 +505,9 @@ class AsioTelemetrySnapshot {
   final int heartbeat;
   final int sampleRate;
   final int dawCh;
+  final int? engineCh;
+  final int? engineMode;
+  final bool? engineReady;
   final int bufferSize;
   final int frames;
   final double peakIn;
@@ -519,11 +525,14 @@ class AsioTelemetrySnapshot {
   }) {
     final magic = readU32(0);
     final version = readU32(1);
-    if (magic != _asioTelemetryMagic || version < 1 || version > 4) {
+    if (magic != _asioTelemetryMagic || version < 1 || version > 5) {
       return null;
     }
     final writerPid = readU32(2);
-    final requestSeq = version == 4 ? readU32(146) : null;
+    final requestSeq = version >= 4 ? readU32(146) : null;
+    final engineCh = version >= 5 ? readU32(147) : null;
+    final engineMode = version >= 5 ? readU32(148) : null;
+    final engineReady = version >= 5 ? readU32(149) != 0 : null;
     final running = readI32(3) == 1;
     final heartbeat = readI32(4);
     final sampleRate = readU32(5);
@@ -541,7 +550,11 @@ class AsioTelemetrySnapshot {
     final magicAfter = readU32(0);
     final versionAfter = readU32(1);
     final writerPidAfter = readU32(2);
-    final requestSeqAfter = versionAfter == 4 ? readU32(146) : null;
+    final requestSeqAfter = versionAfter >= 4 ? readU32(146) : null;
+    final engineChAfter = versionAfter >= 5 ? readU32(147) : null;
+    final engineModeAfter = versionAfter >= 5 ? readU32(148) : null;
+    final engineReadyAfter =
+        versionAfter >= 5 ? readU32(149) != 0 : null;
     final runningAfter = readI32(3) == 1;
     final heartbeatAfter = readI32(4);
     final dawChAfter = readU32(6);
@@ -550,6 +563,9 @@ class AsioTelemetrySnapshot {
         versionAfter != version ||
         writerPidAfter != writerPid ||
         requestSeqAfter != requestSeq ||
+        engineChAfter != engineCh ||
+        engineModeAfter != engineMode ||
+        engineReadyAfter != engineReady ||
         runningAfter != running ||
         heartbeatAfter != heartbeat ||
         dawChAfter != dawCh ||
@@ -564,6 +580,9 @@ class AsioTelemetrySnapshot {
       heartbeat: heartbeat,
       sampleRate: sampleRate,
       dawCh: dawCh,
+      engineCh: engineCh,
+      engineMode: engineMode,
+      engineReady: engineReady,
       bufferSize: bufferSize,
       frames: frames,
       peakIn: peakIn,
@@ -591,7 +610,7 @@ class AsioTelemetryReader {
   int _lastHeartbeat = -1;
   int _staleTicks = 0;
   bool _wasLive = false;
-  int _lastDawCh = 2;
+  int _lastChCount = 2;
 
   void start(void Function(Map<String, dynamic>) send) {
     _send = send;
@@ -607,7 +626,7 @@ class AsioTelemetryReader {
     _absentSent = false;
     _lastHeartbeat = -1;
     _staleTicks = 0;
-    _lastDawCh = 2;
+    _lastChCount = 2;
   }
 
   void _close() {
@@ -693,8 +712,8 @@ class AsioTelemetryReader {
       'r': -90.0,
       'stageL': List<double>.filled(32, -90.0),
       'stageR': List<double>.filled(32, -90.0),
-      'chCount': _lastDawCh,
-      'chLevels': List<double>.filled(_lastDawCh, -90.0),
+      'chCount': _lastChCount,
+      'chLevels': List<double>.filled(_lastChCount, -90.0),
       'stageCh': List<double>.filled(64, -90.0),
       'ts': DateTime.now().millisecondsSinceEpoch,
       'seq': -2,
@@ -749,7 +768,10 @@ class AsioTelemetryReader {
       'dawSr': snapshot.sampleRate,
       'dawCh': snapshot.dawCh,
       // v4 尾段 u32[146]（offset 584）。旧版本不得解析/转发 token。
-      if (snapshot.version == 4) 'requestSeq': snapshot.requestSeq,
+      if (snapshot.version >= 4) 'requestSeq': snapshot.requestSeq,
+      if (snapshot.version >= 5) 'engineCh': snapshot.engineCh,
+      if (snapshot.version >= 5) 'engineMode': snapshot.engineMode,
+      if (snapshot.version >= 5) 'engineReady': snapshot.engineReady,
       'dawSinkBits': snapshot.sinkBits,
       'dawSinkRate': snapshot.sinkRate,
       'dawSinkConfigured': snapshot.sinkConfigured,
@@ -759,16 +781,23 @@ class AsioTelemetryReader {
       _wasLive = true;
       final outDb = _peakDb(snapshot.peakOut);
       // v3（r65）：逐声道峰值在块尾（f32 索引 130 起为入、138 起
-      // 为出）。声道数取 DAW 协商值；v2 及以下回落立体声合成
-      // （peakOut 折叠单值左右同格，与旧版行为一致）。
-      final dawCh = snapshot.dawCh;
+      // 为出）。v5 起驱动另报引擎侧活动宽度 engineChannels：峰值按
+      // 引擎声道序紧凑排列，必须按它取数（4 宽引擎取前 4 位 = FL/FR/
+      // BL/BR；旧口径按流宽 dawCh 取前 4 位会把 C/LFE 显示成 BL/BR）。
+      // v2 及以下回落立体声合成（peakOut 折叠单值左右同格）。
+      final engineCh = snapshot.engineCh;
+      final chSource = (engineCh != null &&
+              engineCh >= 2 &&
+              engineCh <= 8)
+          ? engineCh
+          : snapshot.dawCh;
       var chCount = 2;
       var chLevels = <double>[outDb, outDb];
-      if (snapshot.version >= 3 && dawCh >= 2 && dawCh <= 8) {
-        chCount = dawCh;
+      if (snapshot.version >= 3 && chSource >= 2 && chSource <= 8) {
+        chCount = chSource;
         chLevels = List<double>.generate(
-            dawCh, (c) => _peakDb(_f32![138 + c]));
-        _lastDawCh = dawCh;
+            chSource, (c) => _peakDb(_f32![138 + c]));
+        _lastChCount = chCount;
       }
       // W8（2026-11-24）：主页两柱在 `cc<=2` 分支取 l/r，而旧口径
       // 两者都填折叠单值 peakOut —— 矩阵 2.0 下 L/R 物理独立、显示

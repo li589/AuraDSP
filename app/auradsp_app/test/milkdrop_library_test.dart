@@ -162,7 +162,7 @@ void main() {
 
       File('${builtin.path}${sep}alpha.milk')
           .writeAsStringSync('author=Aura Project');
-      final cat = Directory('${builtin.path}${sep}01_cosmic')..createSync();
+      final cat = Directory('${builtin.path}${sep}01_flow')..createSync();
       File('${cat.path}${sep}beta.milk')
           .writeAsStringSync('author=Aura Project');
       File('${user.path}${sep}gamma.milk').writeAsStringSync('author=User');
@@ -182,7 +182,7 @@ void main() {
       );
       expect(
         scan.presets.firstWhere((p) => p.name == 'beta').category,
-        '01_cosmic',
+        '01_flow',
       );
       final userRootName =
           user.path.split(sep).where((s) => s.isNotEmpty).last;

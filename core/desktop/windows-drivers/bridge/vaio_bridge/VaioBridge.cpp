@@ -2017,6 +2017,25 @@ int vaio_detect(char* out, int cap) {
         if (nodePresent || endpointPresent) loadState = "failed";
     }
 
+    // 卸载后驱动镜像仍驻留内存时，SCM 里 AuraVaioDriver 服务会留到
+    // 重启才删除；设备节点/端点已消失（loadState=absent）而服务仍在
+    // = 卸载已落盘、等待重启。加载失败（节点仍在）不能误判成需重启。
+    bool servicePresent = false;
+    if (!driverFound && strcmp(loadState, "absent") == 0) {
+        SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
+        if (scm) {
+            SC_HANDLE svc =
+                OpenServiceW(scm, L"AuraVaioDriver", SERVICE_QUERY_STATUS);
+            if (svc) {
+                servicePresent = true;
+                CloseServiceHandle(svc);
+            }
+            CloseServiceHandle(scm);
+        }
+    }
+    const bool rebootPending = !driverFound && servicePresent;
+    const unsigned long long uptimeMs = GetTickCount64();
+
     // 3. 构建输出 JSON
     // 全面复审 S5（VAIO-9)：运行支的 st 是合成值（不碰控制设备）、
     // ActiveRender/Capture 恒 0——与「真无活跃流」不可分辨。此前
@@ -2027,7 +2046,8 @@ int vaio_detect(char* out, int cap) {
     int n = _snprintf_s(
         out, (size_t)cap, _TRUNCATE,
         "{\"found\":%s,\"driverVersion\":\"%lu.%lu.%lu\",\"track\":\"%s\",\"kmdf\":\"%lu.%lu\","
-        "\"sampleRate\":%lu,\"channels\":%lu,\"bits\":%lu,\"loadState\":\"%s\",\"loadProblem\":%lu",
+        "\"sampleRate\":%lu,\"channels\":%lu,\"bits\":%lu,\"loadState\":\"%s\",\"loadProblem\":%lu,"
+        "\"rebootPending\":%s,\"uptimeMs\":%llu",
         driverFound ? "true" : "false",
         ver.DriverVersionMajor, ver.DriverVersionMinor, ver.DriverBuildNumber,
         (ver.Track == 1) ? "modern" : "legacy",
@@ -2036,7 +2056,9 @@ int vaio_detect(char* out, int cap) {
         st.Channels ? st.Channels : 2,
         st.BitsPerSample ? st.BitsPerSample : 32,
         loadState,
-        loadProblem
+        loadProblem,
+        rebootPending ? "true" : "false",
+        uptimeMs
     );
     if (n < 0) return -1;
     if (!bridgeRunning) {

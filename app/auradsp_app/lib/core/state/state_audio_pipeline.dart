@@ -31,7 +31,7 @@ bool idsConflictResolved(String capId, String outId, String defaultRenderId) {
 }
 
 /// 虚拟 ASIO 档位请求身份。requestSeq 在每个 AppModel 内单调递增，
-/// 仅由 telemetry v4 回显的完全相同 token 确认；帧数/重启不再参与判断。
+/// 仅由 telemetry v4+ 回显的完全相同 token 确认；帧数/重启不再参与判断。
 /// 每进程随机起点避免 App 重启后与仍存活的旧驱动实例发生 token 碰撞。
 final math.Random _asioVirtualRequestRandom = math.Random.secure();
 
@@ -1260,6 +1260,11 @@ extension AudioPipelineState on AppModel {
       final found = vaioDetectInfo['found'] == true;
       final ok = scriptOk && gotDetect && found;
       vaioActionUnverified = scriptOk && !ok;
+      if (rebootRequired) {
+        _markVaioRebootPending();
+      } else if (scriptOk) {
+        _clearVaioRebootPending();
+      }
       if (!scriptOk) {
         // 失败文案按退出码分因（细审 R-D L11）：旧实现一律
         // 归咎 UAC，退出码 3（未开测试签名）/5（pnputil）/
@@ -1327,12 +1332,24 @@ extension AudioPipelineState on AppModel {
       );
       final gotDetect = await awaitVaioDetect();
       await refreshAudioDevices();
-      final scriptOk = res.exitCode == 0;
+      final rebootRequired = res.exitCode == 8;
+      final scriptOk = res.exitCode == 0 || rebootRequired;
       final stillFound = vaioDetectInfo['found'] == true;
       final ok = scriptOk && gotDetect && !stillFound;
       vaioActionUnverified = scriptOk && !ok;
-      if (ok) {
+      if (rebootRequired) {
+        _markVaioRebootPending();
+      } else if (scriptOk) {
+        _clearVaioRebootPending();
+      }
+      if (scriptOk) {
         lastVaioError = null;
+        if (rebootRequired) {
+          dbgLog('vaio uninstall: removed; reboot required to unload '
+              'the old driver image (exit 8)');
+          postNotice(l10n.noticeVaioDriverUninstallRestart,
+              level: NoticeLevel.warning);
+        }
       } else if (!scriptOk) {
         // 与安装侧对称（细审 R-D L11）：旧实现卸载脚本失败
         // 不写 lastVaioError，只剩面板通用文案兜底。
@@ -1352,6 +1369,48 @@ extension AudioPipelineState on AppModel {
       refreshVaioDetect();
       _notifyUi();
       return false;
+    }
+  }
+
+  void _markVaioRebootPending() {
+    vaioRebootPending = true;
+    final raw = vaioDetectInfo['uptimeMs'];
+    final uptime = raw is num ? raw.toInt() : 0;
+    if (uptime > 0) {
+      vaioRebootUptimeMs = uptime;
+      if (!isTesting) VaioRebootState.write(ConfigManager.dataDir, uptime);
+    }
+    _notifyUi();
+  }
+
+  void _clearVaioRebootPending() {
+    if (!vaioRebootPending && vaioRebootUptimeMs == 0) return;
+    vaioRebootPending = false;
+    vaioRebootUptimeMs = 0;
+    if (!isTesting) VaioRebootState.clear(ConfigManager.dataDir);
+    _notifyUi();
+  }
+
+  /// detect 回推的待重启/运行时长对账：服务仍在且节点已消失即待重启；
+  /// 已重启（uptime 比置位时小）则清除待重启态。
+  void _reconcileVaioRebootPending(Map<String, dynamic> raw) {
+    final uptimeRaw = raw['uptimeMs'];
+    final uptime = uptimeRaw is num ? uptimeRaw.toInt() : null;
+    if (raw['rebootPending'] == true) {
+      vaioRebootPending = true;
+      if (uptime != null && uptime > 0) {
+        vaioRebootUptimeMs = uptime;
+        if (!isTesting) VaioRebootState.write(ConfigManager.dataDir, uptime);
+      }
+      return;
+    }
+    if (vaioRebootPending &&
+        uptime != null &&
+        vaioRebootUptimeMs > 0 &&
+        uptime < vaioRebootUptimeMs) {
+      vaioRebootPending = false;
+      vaioRebootUptimeMs = 0;
+      if (!isTesting) VaioRebootState.clear(ConfigManager.dataDir);
     }
   }
 
@@ -1413,7 +1472,7 @@ extension AudioPipelineState on AppModel {
     _streamCh = 0;
   }
 
-  /// 只认 telemetry v4 的精确请求代号 + 活跃泵 + 合法协商宽度。
+  /// 只认 telemetry v4+ 的精确请求代号 + 活跃泵 + 合法协商宽度。
   /// 每个 writer 都必须观察当前 token 的 stopped→started；请求前只有
   /// coherent 的 stopped 基线才可省略本次 stopped 事件。重叠 writer 不能
   /// 借彼此的 epoch，迟到旧 token 也不能补充当前 token 的基线。
@@ -1427,7 +1486,7 @@ extension AudioPipelineState on AppModel {
   }) {
     final request = _asioVirtualChannelRequests[this];
     if (request == null) return;
-    final epochReady = telemetryVersion == 4 &&
+    final epochReady = telemetryVersion >= 4 &&
         requestSeq != null &&
         writerPid != null &&
         request.observeEpoch(
@@ -1476,14 +1535,14 @@ extension AudioPipelineState on AppModel {
       final liveToken = (asioInfo['requestSeq'] as num?)?.toInt();
       final accepted = request.acceptedDawCh;
       if (dawLive &&
-          liveVersion == 4 &&
+          liveVersion >= 4 &&
           liveToken == request.requestSeq &&
           accepted != null) {
         return accepted;
       }
-      // 已确认几何只属于原 token/writer；live v4 token 漂移时既不复用
+      // 已确认几何只属于原 token/writer；live v4+ token 漂移时既不复用
       // acceptedDawCh，也不把异 token 的残留 dawCh 当作当前协商真值。
-      if (liveVersion == 4 && liveToken != request.requestSeq) {
+      if (liveVersion >= 4 && liveToken != request.requestSeq) {
         final d = asioDriverChannels;
         return (d == 4 || d == 6 || d == 8) ? d : 2;
       }

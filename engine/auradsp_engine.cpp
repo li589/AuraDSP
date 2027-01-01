@@ -754,10 +754,16 @@ static auradsp_status process_impl(auradsp_handle h, const float* in, float* out
                 }
                 /* BUG-S04：真多声道内容在矩阵模式下再跑虚拟器，会把
                  * 折叠后的 L/R 虚拟化后又上混回环绕（双重声像/串扰）。
-                 * 扬声器目标下直接跳过 spatial；耳机目标保留旧语义，
-                 * 直到 ③ 双耳路径为其提供正确入口。 */
+                 * 扬声器目标下默认跳过 spatial；但用户显式启用 HRIR
+                 * 且 profile 已生效时必须走 spatial_process（否则矩阵
+                 * 多声道 + 扬声器目标下 HRIR 开关完全无效，2026-12-31
+                 * 第 8 轮 owner 真机实报蓝牙耳机听不出区别）。未启用
+                 * HRIR 时保持逐字节直通，BUG-S04 语义不变。 */
+                const bool hrirActive =
+                    h->p.spatial_hrtf.load(std::memory_order_relaxed) != 0 &&
+                    h->hrtf_active_count.load(std::memory_order_relaxed) > 0;
                 const bool skipMatrixSpatial =
-                    ch >= 4 && spatialOutput == 2;
+                    ch >= 4 && spatialOutput == 2 && !hrirActive;
                 /* [ADR-010] 本链输出随后上混：中置按归一后系数
                  * C=0.4472*(L+R) 回填（RV27 ENG-08）。全掩码下 L/R 压到
                  * 门限后中置为 0.894× 门限，但部分掩码未选侧真直通时中置

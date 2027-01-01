@@ -17,10 +17,10 @@ void main() {
   group('portableRefFor', () {
     test('path under root becomes builtin:<rel>', () {
       final root = join(Directory.systemTemp.path, 'root');
-      final p = join(root, '06_aurora/ion_storm.milk');
+      final p = join(root, '01_flow/deep_currents.milk');
       expect(
         MilkdropPreset.portableRefFor(p, root),
-        'builtin:06_aurora/ion_storm.milk',
+        'builtin:01_flow/deep_currents.milk',
       );
     });
 
@@ -80,7 +80,7 @@ void main() {
     setUp(() {
       tmp = Directory.systemTemp.createTempSync('pm_ref_test');
       MilkdropPreset.builtinDir = tmp.path;
-      File(join(tmp.path, '06_aurora/ion_storm.milk'))
+      File(join(tmp.path, '01_flow/deep_currents.milk'))
           .createSync(recursive: true);
     });
 
@@ -91,8 +91,8 @@ void main() {
 
     test('portable ref resolves to the staged file', () {
       expect(
-        MilkdropPreset.resolveFilePath('builtin:06_aurora/ion_storm.milk'),
-        join(tmp.path, '06_aurora/ion_storm.milk'),
+        MilkdropPreset.resolveFilePath('builtin:01_flow/deep_currents.milk'),
+        join(tmp.path, '01_flow/deep_currents.milk'),
       );
     });
 
@@ -110,7 +110,7 @@ void main() {
           'builtin:/etc/passwd',
           r'builtin:C:\Windows\win.ini',
           r'builtin:\\server\share\x.milk',
-          'builtin:./06_aurora/ion_storm.milk',
+          'builtin:./01_flow/deep_currents.milk',
         ]) {
           expect(MilkdropPreset.resolveFilePath(ref), ref,
               reason: '越根引用 $ref 不得被解析成真实路径');
@@ -124,16 +124,16 @@ void main() {
 
     test('根内的正常引用形态不受越根闸影响（APP-28，批 D18）', () {
       for (final id in [
-        '06_aurora/ion_storm.milk',
-        r'06_aurora\ion_storm.milk',
+        '01_flow/deep_currents.milk',
+        r'01_flow\deep_currents.milk',
         'cosmic_warp',
         'cosmic_warp.milk',
       ]) {
         expect(MilkdropPreset.escapesBuiltinRoot(id), isFalse, reason: id);
       }
       expect(
-        MilkdropPreset.resolveFilePath(r'builtin:06_aurora\ion_storm.milk'),
-        join(tmp.path, '06_aurora/ion_storm.milk'),
+        MilkdropPreset.resolveFilePath(r'builtin:01_flow\deep_currents.milk'),
+        join(tmp.path, '01_flow/deep_currents.milk'),
       );
     });
 
@@ -210,14 +210,15 @@ void main() {
             .createSync(recursive: true);
 
         const ref = 'builtin:01_cosmic/duplicate_name.milk';
-        expect(MilkdropPreset.resolveFilePath(ref), oldFile.path);
+        expect(
+          MilkdropPreset.resolveFilePath(ref),
+          ref,
+          reason: '旧分类引用有歧义时不得落回旧脚本（旧脚本可能无效/已下架）',
+        );
         expect(oldFile.existsSync(), isTrue);
 
         const discontinued = 'builtin:01_cosmic/removed_preset.milk';
-        expect(
-          MilkdropPreset.resolveFilePath(discontinued),
-          join(tmp.path, '01_cosmic/removed_preset.milk'),
-        );
+        expect(MilkdropPreset.resolveFilePath(discontinued), discontinued);
         expect(
           File(join(tmp.path, '01_cosmic/removed_preset.milk')).existsSync(),
           isFalse,
@@ -228,7 +229,7 @@ void main() {
       },
     );
 
-    test('scanMilkdropLibrary 仅隐藏唯一映射的旧托管副本，保留用户/未知/歧义项', () {
+    test('scanMilkdropLibrary 隐藏内置根旧分类与旧托管副本，保留用户/当前资产', () {
       final managed = Directory(join(tmp.path, 'managed'))..createSync();
       final userRoot = Directory(join(tmp.path, 'user-library'))..createSync();
       File(join(managed.path, '07_particles/cosmic_warp.milk'))
@@ -272,20 +273,29 @@ void main() {
       );
       final paths = scan.presets.map((p) => p.filePath).toSet();
 
+      // 内置根里的旧顶层分类整目录不展示：它们会与当前分类显示成
+      // 同名文件夹，且旧脚本在 projectM 里多半无效/黑屏。
       expect(paths, isNot(contains(oldManaged.path)));
+      expect(paths, isNot(contains(unknown.path)));
+      expect(paths, isNot(contains(discontinued.path)));
+      expect(paths, isNot(contains(ambiguousOld.path)));
+      expect(paths, isNot(contains(duplicateOldA.path)));
+      expect(paths, isNot(contains(duplicateOldB.path)));
+      expect(scan.supersededFiles, containsAll(<String>[
+        oldManaged.path,
+        unknown.path,
+        discontinued.path,
+        ambiguousOld.path,
+        duplicateOldA.path,
+        duplicateOldB.path,
+      ]));
       expect(
         paths,
         contains(join(managed.path, '07_particles/cosmic_warp.milk')),
       );
-      expect(scan.supersededFiles, {oldManaged.path});
-      expect(paths, contains(unknown.path));
       expect(paths, contains(unknownCurrentSameName.path));
-      expect(paths, contains(discontinued.path));
-      expect(paths, contains(ambiguousOld.path));
       expect(paths, contains(ambiguousCurrentA.path));
       expect(paths, contains(ambiguousCurrentB.path));
-      expect(paths, contains(duplicateOldA.path));
-      expect(paths, contains(duplicateOldB.path));
       expect(paths, contains(uniqueCurrentForDuplicateOld.path));
       expect(paths, contains(outsideLegacy.path));
       expect(paths, contains(userSameName.path));
@@ -311,6 +321,23 @@ void main() {
       }
     });
 
+    test('scanMilkdropLibrary 按当前资产清单过滤旧安装残留（含当前分类内旧文件）', () {
+      final builtin = Directory(join(tmp.path, 'allow-root'))..createSync();
+      final keep = File(join(builtin.path, '01_flow/deep_currents.milk'))
+        ..createSync(recursive: true);
+      final stale = File(join(builtin.path, '01_flow/smoke_ribbon.milk'))
+        ..createSync(recursive: true);
+      final scan = scanMilkdropLibrary(
+        builtin: builtin.path,
+        builtinAllowlist: const ['01_flow/deep_currents.milk'],
+      );
+      final paths = scan.presets.map((p) => p.filePath).toSet();
+      expect(paths, contains(keep.path));
+      expect(paths, isNot(contains(stale.path)));
+      expect(scan.supersededFiles, contains(stale.path));
+      expect(stale.existsSync(), isTrue, reason: '过滤只影响展示，不删磁盘文件');
+    });
+
     test('scanMilkdropLibrary marks builtin root presets', () {
       final root = Directory(join(tmp.path, 'libroot'))..createSync();
       File(join(root.path, 'a.milk')).writeAsStringSync('fDecay=0.98\n');
@@ -328,10 +355,10 @@ void main() {
     test('RV22-APP-38 子目录后落盘文件不被负缓存粘住', () async {
       Directory(join(tmp.path, '07_particles')).createSync(recursive: true);
       const ref = 'builtin:01_cosmic/late_arrival.milk';
-      // 首次解析：当前分类尚无此文件，负结果进缓存。
+      // 首次解析：当前分类尚无此文件，旧分类引用保持伪路径且负结果进缓存。
       expect(
         MilkdropPreset.resolveFilePath(ref),
-        join(tmp.path, '01_cosmic/late_arrival.milk'),
+        ref,
       );
       await Future<void>.delayed(const Duration(milliseconds: 20));
       // 文件后落盘到分类子目录：只更新子目录 mtime，根 mtime 不变。

@@ -222,6 +222,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get vaioStatusLoadFailed => '加载失败';
 
   @override
+  String get vaioStatusRebootPending => '需要重启';
+
+  @override
   String vaioStatusReady(String track) {
     return '$track 驱动已就绪';
   }
@@ -4192,6 +4195,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get androidModePlain => '普通独占';
 
   @override
+  String get androidModeAttach => '附加';
+
+  @override
   String get androidModeShizukuShort => 'Shizuku';
 
   @override
@@ -4211,7 +4217,10 @@ class AppLocalizationsZh extends AppLocalizations {
       '用系统自带的效果通道处理全系统声音：只有均衡、低音、压缩、限制这几项近似生效，其他效果用不了；和 Poweramp EQ、Wavelet 这类全局音效应用不能同时用。';
 
   @override
-  String get androidModePlainDesc => '捕获并独占输出，无需 Root';
+  String get androidModePlainDesc => '利用通知或闹铃通道独占输出';
+
+  @override
+  String get androidModeAttachDesc => '抓全部应用并逐会话静音原声（免 Shizuku）';
 
   @override
   String get exclusiveNoticeTitle => '关于普通独占模式';
@@ -4226,7 +4235,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get exclusiveNoticeMedia => '媒体声音输入：抓正在播放的媒体声音来处理。';
 
   @override
-  String get exclusiveNoticeAlarm => '闹钟声音输出：处理后的声音走闹钟通道，静音和勿扰都不会拦它。';
+  String get exclusiveNoticeAlarm => '闹钟声音输出：处理后的声音走通知或闹钟通道，静音和勿扰都不会拦闹钟。';
+
+  @override
+  String get exclusiveNoticeHeadphone =>
+      '注意：连接耳机或蓝牙耳机时，闹钟通道通常仍从手机扬声器外放（不会走耳机）。需要耳机输出请改用「附加」或「Shizuku」模式。';
 
   @override
   String get exclusiveNoticeMuted =>
@@ -4241,7 +4254,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get androidModeShizukuDesc => '只处理勾选的应用（需 Shizuku）';
+  String get androidModeShizukuDesc => '只处理勾选的应用并静音原声（需 Shizuku）';
 
   @override
   String get androidModeClassicDesc => '接管全系统声音，装好模块后不用开着后台服务';
@@ -4266,7 +4279,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get androidModeHint =>
-      '两种用法：Rootless 不用 Root，抓其他应用的声音来处理；Root 用系统效果模块，接管全系统声音。';
+      '两种用法：Rootless 不用 Root（普通独占走通知/闹铃通道；附加/Shizuku 逐会话静音原声）；Root 用系统效果模块接管全系统声音。';
 
   @override
   String get androidPendingServiceHint =>
@@ -4279,6 +4292,24 @@ class AppLocalizationsZh extends AppLocalizations {
   String get androidModeRootEnhanced => 'Root · 增强';
 
   @override
+  String get androidAttachHint =>
+      '抓取全部媒体/游戏声音并逐会话静音原声；处理声走普通媒体流，耳机/蓝牙正常输出，不占用通知/闹钟流。部分禁止捕获或拒绝效果的应用可能无声或残留原声。';
+
+  @override
+  String get androidAttachDumpReady => '原声静音已就绪（已授予 DUMP 会话权限）';
+
+  @override
+  String get androidAttachDumpMissing =>
+      '未授予 DUMP 会话权限：部分应用可能无法静音原声（可能双音频或无声）。可借 Shizuku 授权一次，或用 ADB 授权：';
+
+  @override
+  String get androidAttachGrantDump => '通过 Shizuku 授权会话权限';
+
+  @override
+  String get androidAttachDumpAdb =>
+      'adb shell pm grant com.auradsp.app android.permission.DUMP';
+
+  @override
   String get androidShizukuNotInstalled => '未检测到 Shizuku，请先安装 Shizuku App';
 
   @override
@@ -4288,7 +4319,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get androidShizukuNotGranted => '尚未授权 AuraDSP 使用 Shizuku';
 
   @override
-  String get androidShizukuReady => 'Shizuku 已就绪：可只处理勾选的应用';
+  String get androidShizukuReady => 'Shizuku 已就绪：只处理勾选的应用，并静音其原声';
 
   @override
   String get androidShizukuRequest => '请求授权';
@@ -4306,7 +4337,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get androidSessionsEmpty => '暂无正在播放的应用';
 
   @override
-  String get androidSessionsHint => '一个都不勾 = 全部处理；改动在下次开启处理时生效';
+  String get androidSessionsHint => '一个都不勾 = 全部处理；勾选应用会逐会话静音原声；改动在下次开启处理时生效';
 
   @override
   String get androidSessionBlocked => '该应用禁止捕获';
@@ -4414,7 +4445,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get noticeExclusiveStarted => '已开始独占处理系统音频';
 
   @override
-  String get noticeCaptureSelectedApps => '已开始处理选中应用（Shizuku）';
+  String get noticeAttachStarted => '已开始附加处理（抓取全部应用并逐会话静音原声）';
+
+  @override
+  String get noticeAttachNoDump =>
+      '未授予 DUMP 会话权限：部分应用可能无法静音原声（可能双音频）；请用 ADB 授权一次或在 Shizuku 模式授权自动获取';
+
+  @override
+  String get noticeAttachDumpGranted => '会话权限已授予（附加模式不再需要 Shizuku 运行）';
+
+  @override
+  String get noticeAttachDumpGrantFailed =>
+      '未能授予 DUMP 会话权限：请确认 Shizuku 已授权，或用 ADB 授权';
+
+  @override
+  String get noticeCaptureSelectedApps => '已开始处理选中应用（Shizuku，逐会话静音原声）';
 
   @override
   String get noticeCaptureSystemAudio => '已开始处理系统音频';
@@ -4561,7 +4606,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get noticeExclusiveFallbackShizuku =>
-      'Shizuku 未就绪，已按普通 Rootless 处理全部应用';
+      'Shizuku 未就绪，已按附加模式处理全部应用（逐会话静音原声）';
 
   @override
   String get noticeApoFileEffectsOff =>
@@ -4600,6 +4645,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get noticeVaioDriverRestart => 'AuraVAIO 驱动已安装；旧驱动尚在内存中，请重启电脑使新驱动完全生效';
+
+  @override
+  String get noticeVaioDriverUninstallRestart =>
+      'AuraVAIO 驱动已卸载；旧驱动尚在内存中，请重启电脑使其完全移除';
 
   @override
   String get noticeApoAutoAttached => 'System APO 已自动附加到上次使用的设备';

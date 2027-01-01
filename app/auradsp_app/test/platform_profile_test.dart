@@ -123,6 +123,14 @@ void main() {
     }
   });
 
+  test('Linux projectM bridge candidates include bundle lib/auradsp_projectm_bridge.so',
+      () {
+    final c = PlatformProfile.linuxProjectMBridgeInstalledCandidates;
+    expect(c.first, 'lib/auradsp_projectm_bridge.so');
+    expect(c, contains('lib/libauradsp_projectm_bridge.so'));
+    expect(c, contains('engine/auradsp_projectm_bridge.so'));
+  });
+
   test('资源库 specFor 复用 ResourceLocator 的非标准目录回退', () {
     final tmp = Directory.systemTemp.createTempSync('auradsp_lib_fallback_');
     try {

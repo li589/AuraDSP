@@ -47,9 +47,13 @@ void main() {
     // 一级选项卡
     expect(find.text('Rootless'), findsOneWidget);
     expect(find.text('Root'), findsOneWidget);
-    // 二级：Rootless 分组两个磁贴
+    // 二级：Rootless 分组四个磁贴
     expect(find.text('普通独占'), findsOneWidget);
+    expect(find.text('附加'), findsOneWidget);
     expect(find.text('Shizuku'), findsOneWidget);
+    expect(find.text('系统全局'), findsOneWidget);
+    expect(find.text('利用通知或闹铃通道独占输出'), findsOneWidget);
+    expect(find.text('抓全部应用并逐会话静音原声（免 Shizuku）'), findsOneWidget);
     // 不出现 Windows 专有 ID
     expect(find.textContaining('WASAPI'), findsNothing);
     expect(find.textContaining('ASIO'), findsNothing);

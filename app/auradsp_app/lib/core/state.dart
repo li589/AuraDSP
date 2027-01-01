@@ -59,6 +59,7 @@ import 'ports/null_ports.dart';
 import 'presets.dart';
 import 'session_memory.dart';
 import 'vaio_boot_guard.dart';
+import 'vaio_reboot_state.dart';
 import 'state/engine_connect_retry.dart';
 import 'theme.dart';
 import 'visualizer_types.dart';
@@ -869,6 +870,12 @@ class AppModel extends ChangeNotifier {
   /// 最近一次 VAIO 安装/卸载「脚本报成功但复检不符」标记：通知层
   /// 据此改走未生效诚实文案（setVaioInstall/UninstallUnverified）。
   bool vaioActionUnverified = false;
+
+  /// AuraVAIO 驱动已安装/卸载但需重启才完全生效（脚本退出码 8，
+  /// 或 detect 报 rebootPending）。为真时驱动卡显「需要重启」并
+  /// 置灰安装/卸载按钮，重启后由 detect 的 uptime 回推自动清除。
+  bool vaioRebootPending = false;
+  int vaioRebootUptimeMs = 0;
 
   // ADR-009 范式与细分项快捷 getter
   String get modeCategory => config.modeCategory;
@@ -1732,6 +1739,17 @@ class AppModel extends ChangeNotifier {
   /// 部分应用（坏节跳过）不得把半应用状态固化进会话。
   bool _isApplyingPreset = false;
 
+  /// 预设/会话回填期间抑制「改空间参数自动切自定义」：apply 会依次
+  /// 调用 setSpatialMix 等 setter，若此时把 spatial.style 改成 3，
+  /// 预设档（影院/定位/中性）与指纹都会被改坏。嵌套计数防重入。
+  int _presetApplyScopeDepth = 0;
+  bool get spatialCustomAutoSuppressed =>
+      _presetApplyScopeDepth > 0 || _isApplyingPreset || _isReplayingSession;
+  void enterPresetApplyScope() => _presetApplyScopeDepth++;
+  void exitPresetApplyScope() {
+    if (_presetApplyScopeDepth > 0) _presetApplyScopeDepth--;
+  }
+
   /// RV18-APP-04：会话回放代际。await 窗口后只有最新一代继续下发，
   /// 旧一代不得复活旧 profile/清掉新一代的回放标志。
   int _replayGeneration = 0;
@@ -2205,6 +2223,13 @@ class AppModel extends ChangeNotifier {
           'vaio-guard: previous session ended uncleanly with the '
           'VAIO bridge running; autostart will be skipped once',
         );
+      }
+      if (PlatformProfile.supportsBridges) {
+        final rebootUptime = VaioRebootState.read(ConfigManager.dataDir);
+        if (rebootUptime != null) {
+          vaioRebootPending = true;
+          vaioRebootUptimeMs = rebootUptime;
+        }
       }
     }
     // VB 总线掩码：0 现在是合法状态（用户显式全关），不再回填全开；

@@ -66,6 +66,13 @@ class AuraForegroundService : Service() {
         /** per-app 捕获白名单（Shizuku 模式）；空 = 按 usage 全量捕获。 */
         const val EXTRA_UIDS = "uids"
 
+        /**
+         * 是否逐会话静音原声（Rootless 附加 / Shizuku 模式）。
+         * true 时输出走普通媒体流，靠 SessionMuteManager 给每个被捕获的
+         * 原始播放会话挂静音效果；false 时保持普通混音/独占行为。
+         */
+        const val EXTRA_MUTE_SESSIONS = "muteSessions"
+
         /** 当前是否有实例在跑（Dart 侧 start 幂等判断用）。 */
         @Volatile
         var running: Boolean = false
@@ -134,6 +141,7 @@ class AuraForegroundService : Service() {
             output: String,
             muteMedia: Boolean,
             uids: IntArray,
+            muteSessions: Boolean = false,
         ) {
             val intent = Intent(context, AuraForegroundService::class.java).apply {
                 action = ACTION_START_CAPTURE
@@ -145,6 +153,7 @@ class AuraForegroundService : Service() {
                 putExtra(EXTRA_OUTPUT, output)
                 putExtra(EXTRA_MUTE_MEDIA, muteMedia)
                 putExtra(EXTRA_UIDS, uids)
+                putExtra(EXTRA_MUTE_SESSIONS, muteSessions)
             }
             context.startForegroundService(intent)
         }
@@ -249,6 +258,7 @@ class AuraForegroundService : Service() {
             activeSession = null
             ExclusiveAudio.restore(this)
             exclusive = false
+            SessionMuteManager.stop()
         }
         super.onDestroy()
     }
@@ -373,6 +383,7 @@ class AuraForegroundService : Service() {
         val output = intent.getStringExtra(EXTRA_OUTPUT) ?: "music"
         val muteMedia = intent.getBooleanExtra(EXTRA_MUTE_MEDIA, false)
         val uids = intent.getIntArrayExtra(EXTRA_UIDS) ?: intArrayOf()
+        val muteSessions = intent.getBooleanExtra(EXTRA_MUTE_SESSIONS, false)
 
         if (handle == 0L || resultData == null) {
             fail("bad_args", keepForeground = false, stopWhenIdle = stopWhenIdle)
@@ -475,6 +486,15 @@ class AuraForegroundService : Service() {
             return
         }
         exclusive = exclusiveOutput
+
+        // 逐会话静音原声（附加 / Shizuku 模式）：输出走普通媒体流，靠给
+        // 被捕获的原始播放会话挂静音效果消除双重音频；不改流音量。
+        if (muteSessions && !exclusiveOutput) {
+            SessionMuteManager.start(
+                this,
+                if (uids.isNotEmpty()) uids.toSet() else null,
+            )
+        }
 
         generation += 1
         val myGen = generation
@@ -585,11 +605,15 @@ class AuraForegroundService : Service() {
                     // 泵异常中止同样是独占恢复点：媒体音量不允许悬在 0
                     ExclusiveAudio.restore(this)
                     exclusive = false
+                    SessionMuteManager.stop()
                     postError("pump_failed: ${e.message}")
                 }
             } finally {
                 // AND-05：只释放本代设备；AND-04：退出即放行闸门。
                 releaseSessionDevices(session)
+                if (generation == myGen) {
+                    SessionMuteManager.stop()
+                }
                 synchronized(releaseLock) { pumpGate.markFinished(myGen) }
             }
         }, "auradsp-capture")
@@ -771,6 +795,7 @@ class AuraForegroundService : Service() {
         // 进程被杀的极端路径由 prefs 标记 + 下次启动 restoreOnLaunch 兜底。
         ExclusiveAudio.restore(this)
         exclusive = false
+        SessionMuteManager.stop()
         if (error != null) postError(error) else publishState(false, null)
         // 捕获停止后服务继续以保活态存在（App 可能还在后台），通知同步改回空闲
         if (running) promoteForeground(capturingService = false)

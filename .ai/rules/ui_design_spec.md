@@ -136,3 +136,17 @@ AuraDSP 采用跨平台自适应响应系统：
 - 已达标：`InfoBadge` 23↔48、顶栏 `_IconAction` 32↔48、底栏 60、`AuraChip` 30↔44、`AuraSegmented` 38↔44、`AuraSwitch` 40↔44、`AuraDropdown` 32↔44、链卡旁路胶囊 22↔44。
 - 新控件用 `AuraTouchTarget`（`core/ui_helpers.dart`）：指针环境原样返回子树、触屏 `SizedBox(44)+Center`；**必须包在手势识别器之外**，包在里侧收不到外圈点击。
 - 回归在 `test/touch_target_test.dart`；新增可点控件请同步加断言（widget 测试默认平台是 android，断言顺序固定「先鼠标 → 再触屏」）。
+
+---
+
+## 9. Android Rootless 模式文案与说明约定（2026-12-31）
+
+- Rootless 分组磁贴顺序固定为：**普通独占 → 附加 → Shizuku → 系统全局**；`rootless` 沿用存量 id（普通独占），附加 id 为 `rootless_attach`。
+- 模式副标题必须如实描述输出/原声行为：
+  - 普通独占：「利用通知或闹铃通道独占输出」（不得写成「媒体流输出」等误导文案）；
+  - 附加：「抓全部应用并逐会话静音原声（免 Shizuku）」；
+  - Shizuku：「只处理勾选的应用并静音原声（需 Shizuku）」；
+  - 系统全局：明确免捕获、免 Root/Shizuku 的 DynamicsProcessing 就地处理及效果器限制。
+- 普通独占说明弹框必须包含**耳机警告**：连接耳机/蓝牙耳机时，通知/闹铃通道（尤其闹铃）通常仍从手机扬声器外放；需要耳机输出引导使用「附加」或「Shizuku」。
+- 附加模式必须在设置页显示会话权限状态：已授予 DUMP 显示就绪；未授予显示可能双音频的警告，并在 Shizuku 可用时提供一次性授权按钮，否则显示可复制的 ADB 授权命令。禁止把「无 DUMP」静默当作完全可用。
+- Shizuku 定位固定为「按应用附加 + 授权自动化」：文案与提示不得再出现「Shizuku 无法静音原声、只能重叠」的旧口径；未就绪时回退附加模式并如实提示。

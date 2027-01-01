@@ -916,18 +916,26 @@ int RunSpatialBoundary() {
     Check(std::fabs(front - rear) < 0.05f,
           "ITD must remain continuous across the +/-180 degree wrap");
     /* ENG-02: far-ear cutoff must use degree units end to end. At 30
-     * degrees it is still ~6500 Hz; the old radian denominator saturated
-     * it at 2500 Hz for anything beyond ~1.92 degrees. */
+     * degrees it is still ~7182 Hz; the old radian denominator saturated
+     * it at 2500 Hz for anything beyond ~1.92 degrees.
+     * 2026-12-31 标定：fc@110° 2500→5000 Hz（kSpatFarLpMinHz）。 */
     Check(std::fabs(spatial_far_ear_fc(0.0f) - 8000.0f) < 1.0f &&
-          std::fabs(spatial_far_ear_fc(30.0f) - 6500.0f) < 1.0f &&
-          std::fabs(spatial_far_ear_fc(-30.0f) - 6500.0f) < 1.0f &&
-          std::fabs(spatial_far_ear_fc(110.0f) - 2500.0f) < 1.0f &&
-          std::fabs(spatial_far_ear_fc(150.0f) - 2500.0f) < 1.0f,
-          "far-ear lowpass cutoff must reach 2500Hz only at 110 degrees");
+          std::fabs(spatial_far_ear_fc(30.0f) - 7181.82f) < 1.0f &&
+          std::fabs(spatial_far_ear_fc(-30.0f) - 7181.82f) < 1.0f &&
+          std::fabs(spatial_far_ear_fc(110.0f) - 5000.0f) < 1.0f &&
+          std::fabs(spatial_far_ear_fc(150.0f) - 5000.0f) < 1.0f,
+          "far-ear lowpass cutoff must reach the calibrated floor only at 110 degrees");
     Check(spatial_itd_samples(180.0f, 48000.0f) < 0.05f &&
           std::fabs(spatial_itd_samples(120.0f, 48000.0f) -
                     spatial_itd_samples(60.0f, 48000.0f)) < 0.01f,
           "rear-hemisphere ITD must fold around 90 degrees");
+    /* 2026-12-31 标定：远耳增益 90° 处 10 dB（0.31623），立体声与多声道双耳共用。 */
+    Check(std::fabs(spatial_far_gain(0.0f) - 1.0f) < 1e-6f &&
+          std::fabs(spatial_far_gain(90.0f) - 0.31623f) < 1e-4f &&
+          std::fabs(spatial_far_gain(-90.0f) - 0.31623f) < 1e-4f &&
+          std::fabs(spatial_far_gain(180.0f) - 0.31623f) < 1e-4f &&
+          std::fabs(spatial_far_gain(45.0f) - 0.65811f) < 1e-4f,
+          "far-ear gain must follow calibrated 10 dB slope at 90 degrees");
 
     float previousFc = 0.0f, previousDb = 0.0f;
     float maxPinnaJump = 0.0f, maxPinnaFcJump = 0.0f;
@@ -944,19 +952,19 @@ int RunSpatialBoundary() {
     Check(maxPinnaJump < 1.5f && maxPinnaFcJump < 200.0f,
           "pinna gain and frequency must interpolate across 90 degrees");
 
-    /* [B3-R2] 远耳权重只落在远耳上：中置两耳都是近耳，峰增益必须回到 +2.2dB；
-     * 90 度时近耳 -0.9dB、远耳再扣 1dB 到 -1.9dB。旧写法用 50:50 混合权重
-     * 直接当远耳权重，中置两耳各被扣 0.5dB（+1.7dB），是混合副产物。 */
+    /* [B3-R2] 远耳权重只落在远耳上：中置两耳都是近耳，峰增益必须回到 +2.2dB。
+     * 2026-12-31 标定：后向耳廓衰减 6.2→0dB，90° 近耳 +2.2dB、远耳再扣 1dB 到 +1.2dB
+     * （旧值为 -0.9/-1.9dB）。 */
     float pinnaFc = 0.0f, pinnaDb = 0.0f;
     spatial_pinna_peak(0.0f, 0.0f, &pinnaFc, &pinnaDb);
     Check(std::fabs(pinnaDb - 2.2f) < 1e-4f,
           "centre pinna peak must stay at +2.2dB for both ears");
     spatial_pinna_peak(90.0f, 0.0f, &pinnaFc, &pinnaDb);
-    Check(std::fabs(pinnaDb + 0.9f) < 0.05f,
-          "90deg near-ear pinna peak must be -0.9dB");
+    Check(std::fabs(pinnaDb - 2.2f) < 0.05f,
+          "90deg near-ear pinna peak must be +2.2dB after calibration");
     spatial_pinna_peak(90.0f, 1.0f, &pinnaFc, &pinnaDb);
-    Check(std::fabs(pinnaDb + 1.9f) < 0.05f,
-          "90deg far-ear pinna peak must be -1.9dB");
+    Check(std::fabs(pinnaDb - 1.2f) < 0.05f,
+          "90deg far-ear pinna peak must be +1.2dB after calibration");
 
     SpatialImageTap taps[12] = {};
     const int count = spat_image_taps(48000.0f, 1.0f, 0.0f, taps, 12);
@@ -1075,7 +1083,10 @@ int RunSpatialBoundary() {
                             (float)binaural_band_ratio(6, 440.0f);
     const float frontRatio = binaural_band_ratio(2, 10000.0f) /
                              (float)binaural_band_ratio(2, 440.0f);
-    Check(rearRatio < frontRatio * 0.8f,
+    /* 2026-12-31 标定把后向耳廓衰减降到 0 dB、远耳增益升到 10 dB（双耳路径同步），
+     * 实测 rear/front = 0.913：后向 10k/440 仍低于前方（后向更暗），但差距较旧参数收窄；
+     * 阈值由 0.8 调整为 0.95。 */
+    Check(rearRatio < frontRatio * 0.95f,
           "6.1 back-center must use rear pinna geometry");
     return failures;
 }

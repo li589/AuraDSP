@@ -11,8 +11,10 @@ class VisualizerDbScale extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = paletteOf(context);
     const marks = ['0', '-15', '-30', '-45', '-60'];
+    // A-08：手机窄屏收紧刻度列宽，避免右侧纵轴压榨频谱/边距。
+    final compact = MediaQuery.sizeOf(context).width < 600;
     return SizedBox(
-      width: 28,
+      width: compact ? 22 : 28,
       child: Padding(
         padding: const EdgeInsets.only(bottom: 22),
         child: Column(

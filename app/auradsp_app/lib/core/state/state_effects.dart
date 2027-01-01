@@ -240,10 +240,24 @@ extension StateEffects on AppModel {
     scheduleAutoSave();
   }
 
-  /// 手动改 room/width/center 时切入自定义态（对齐引擎 set hook）。
+  /// 手动改风格下方任意空间塑形参数时切入自定义态（对齐引擎 set hook）。
+  /// 头追外部数据流（persist=false）不触发，避免 30Hz 自动把预设改成自定义。
   void _enterSpatialCustom() {
-    if (spatialStyle == 3) return;
+    if (spatialStyle == 3 || spatialCustomAutoSuppressed) return;
+    spatialStyle = 3;
     setInt(ParamId.spatialStyle, 3);
+  }
+
+  /// 预设/会话回填结束后对账：style 0..2 但 room/width/center 偏离该档
+  /// 规范值（旧会话把自定义 3 钳成 2 等）→ 迁移为自定义 3，保留原值。
+  /// 回填期间 setter 被抑制，由预设应用末尾显式调用。
+  void normalizeSpatialStyleAfterPresetApply() {
+    if (spatialStyle < 0 || spatialStyle > 2) return;
+    if (_spatialMatchesPreset(
+        spatialStyle, spatialRoom, spatialWidth, spatialCenter)) {
+      return;
+    }
+    setSpatialStyle(3);
   }
 
   void setSpatialOutGain(double v) {
@@ -262,6 +276,7 @@ extension StateEffects on AppModel {
 
   void setSpatialMix(double v) {
     spatialMix = v.clamp(0.0, 1.0);
+    _enterSpatialCustom();
     setFloat(ParamId.spatialMix, spatialMix);
     _notifyUi();
     scheduleAutoSave();
@@ -269,6 +284,7 @@ extension StateEffects on AppModel {
 
   void setSpatialElevation(double v) {
     spatialElevation = v.clamp(-30.0, 30.0);
+    _enterSpatialCustom();
     setFloat(ParamId.spatialElevation, spatialElevation);
     _notifyUi();
     scheduleAutoSave();
@@ -276,6 +292,7 @@ extension StateEffects on AppModel {
 
   void setSpatialBinaural(bool on) {
     spatialBinaural = on;
+    _enterSpatialCustom();
     setInt(ParamId.spatialBinaural, on ? 1 : 0);
     _notifyUi();
     scheduleAutoSave();
@@ -295,12 +312,14 @@ extension StateEffects on AppModel {
     final next = v.clamp(-180.0, 180.0);
     if ((next - spatialHeadAzim).abs() < 0.25) return;
     spatialHeadAzim = next;
+    if (persist) _enterSpatialCustom();
     setFloat(ParamId.spatialHeadAzim, spatialHeadAzim);
     _notifyUi();
     if (persist) scheduleAutoSave();
   }
 
   void setSpatialHeadTrack(bool on) {
+    _enterSpatialCustom();
     if (on && spatialMotion != 1) {
       // 兼容旧会话/预设：显式打开“头部跟随”自动进入 motion=1。
       spatialMotion = 1;
@@ -329,6 +348,7 @@ extension StateEffects on AppModel {
   void setSpatialMotion(int v) {
     final mode = v.clamp(0, 2);
     if (mode == spatialMotion) return;
+    _enterSpatialCustom();
     if (mode != 1 && spatialHeadTrack) {
       spatialHeadTrack = false;
       setInt(ParamId.spatialHeadTrack, 0);
@@ -351,6 +371,7 @@ extension StateEffects on AppModel {
   void setSpatialMotionSpeed(double v) {
     // 2026-12-18：有符号角速度（负值 = 逆时针环绕）。
     spatialMotionSpeed = v.clamp(-180.0, 180.0);
+    _enterSpatialCustom();
     setFloat(ParamId.spatialMotionSpeed, spatialMotionSpeed);
     _notifyUi();
     scheduleAutoSave();
@@ -379,6 +400,7 @@ extension StateEffects on AppModel {
     final next = v.clamp(-80.0, 80.0);
     if ((next - spatialHeadPitch).abs() < 0.05) return;
     spatialHeadPitch = next;
+    if (persist) _enterSpatialCustom();
     setFloat(ParamId.spatialHeadPitch, spatialHeadPitch);
     _notifyUi();
     if (persist) scheduleAutoSave();
@@ -388,6 +410,7 @@ extension StateEffects on AppModel {
     final next = v.clamp(-80.0, 80.0);
     if ((next - spatialHeadRoll).abs() < 0.05) return;
     spatialHeadRoll = next;
+    if (persist) _enterSpatialCustom();
     setFloat(ParamId.spatialHeadRoll, spatialHeadRoll);
     _notifyUi();
     if (persist) scheduleAutoSave();
@@ -395,6 +418,7 @@ extension StateEffects on AppModel {
 
   void setSpatialDistance(double v) {
     spatialDistance = v.clamp(0.0, 1.0);
+    _enterSpatialCustom();
     setFloat(ParamId.spatialDistance, spatialDistance);
     _notifyUi();
     scheduleAutoSave();
@@ -417,6 +441,7 @@ extension StateEffects on AppModel {
 
   void setSpatialLateSend(double v) {
     spatialLateSend = v.clamp(0.0, 1.0);
+    _enterSpatialCustom();
     setFloat(ParamId.spatialLateSend, spatialLateSend);
     _notifyUi();
     scheduleAutoSave();
@@ -424,6 +449,7 @@ extension StateEffects on AppModel {
 
   void setSpatialHrtf(bool on) {
     spatialHrtf = on;
+    _enterSpatialCustom();
     setInt(ParamId.spatialHrtf, on ? 1 : 0);
     _notifyUi();
     scheduleAutoSave();

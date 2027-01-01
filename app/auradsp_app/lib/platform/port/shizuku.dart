@@ -17,18 +17,22 @@ class ShizukuProbe {
   final bool rootAvailable;
   final bool moduleInstalled;
 
+  /// 是否已持有 DUMP 权限（直读会话表；附加模式可一键借 Shizuku 授予）。
+  final bool dumpGranted;
+
   const ShizukuProbe({
     required this.installed,
     required this.running,
     required this.granted,
     required this.rootAvailable,
     required this.moduleInstalled,
+    this.dumpGranted = false,
   });
 
   @override
   String toString() =>
       'ShizukuProbe(installed: $installed, running: $running, granted: $granted, '
-      'root: $rootAvailable, module: $moduleInstalled)';
+      'root: $rootAvailable, module: $moduleInstalled, dump: $dumpGranted)';
 }
 
 /// 会话表一行（当前出声应用的一条播放会话）。

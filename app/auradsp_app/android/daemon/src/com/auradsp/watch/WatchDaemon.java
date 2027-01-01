@@ -52,8 +52,9 @@ public final class WatchDaemon {
      * 改命令/回包语义时递增，并同步 WatchDaemonClient.DAEMON_PROTO。
      * 1 = 无对端鉴权；2 = 对端 uid 鉴权 + 启动参数带所有者 uid（AND-01）；
      * 3 = 包巡检比较完整 UID，卸载重装后旧实例自行退出（finding-20）。
+     * 4 = 会话段头兼容 AudioTrack clients（A-05），强制旧守护进程升级 dex。
      * 递增协议使新 App 能识别并替换没有该保护的旧 dex 实例。 */
-    static final int PROTO_VERSION = 3;
+    static final int PROTO_VERSION = 4;
     private final java.util.concurrent.Semaphore clientSlots =
         new java.util.concurrent.Semaphore(MAX_CLIENTS);
 

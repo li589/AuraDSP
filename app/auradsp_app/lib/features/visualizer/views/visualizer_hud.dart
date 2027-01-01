@@ -137,7 +137,10 @@ class _VisualizerHudState extends State<VisualizerHud> {
     final map = <String, _MilkdropGroup>{};
     for (final preset in widget.milkdropPresets ?? const <MilkdropPreset>[]) {
       final category = preset.category.trim();
-      final key = '${preset.isLooseFile ? 'file' : 'dir'}:$category';
+      final key = MilkdropLibrary.presetGroupKey(
+        category: category,
+        isLooseFile: preset.isLooseFile,
+      );
       final group = map.putIfAbsent(
         key,
         () => _MilkdropGroup(
@@ -160,11 +163,9 @@ class _VisualizerHudState extends State<VisualizerHud> {
         (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
       );
     }
-    groups.sort((a, b) {
-      // 直接导入的单文件（Common）排最前，方便快速找回。
-      if (a.loose != b.loose) return a.loose ? -1 : 1;
-      return a.label.toLowerCase().compareTo(b.label.toLowerCase());
-    });
+    groups.sort(
+      (a, b) => MilkdropLibrary.comparePresetGroupKeys(a.key, b.key),
+    );
     return groups;
   }
 
@@ -388,11 +389,11 @@ class _VisualizerHudState extends State<VisualizerHud> {
                                   children: [
                                     // 分类选择器选项卡 (Native vs MilkDrop)
                                     Container(
-                                      padding: const EdgeInsets.fromLTRB(
+                                      padding: EdgeInsets.fromLTRB(
                                         8,
+                                        context.isMobile ? 5 : 8,
                                         8,
-                                        8,
-                                        6,
+                                        context.isMobile ? 4 : 6,
                                       ),
                                       decoration: BoxDecoration(
                                         border: Border(

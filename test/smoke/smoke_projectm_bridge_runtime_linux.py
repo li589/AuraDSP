@@ -162,6 +162,13 @@ def main():
             f.write(MINIMAL_MILK)
         rc = lib.auradsp_projectm_load_preset(handle, good.encode("utf-8"))
         check(rc == 0, f"合法 .milk 加载返回 0（实得 {rc}）")
+        cn_dir = os.path.join(tmp, "首选预设")
+        os.makedirs(cn_dir, exist_ok=True)
+        cn_good = os.path.join(cn_dir, "minimal.milk")
+        with open(cn_good, "w", encoding="utf-8") as f:
+            f.write(MINIMAL_MILK)
+        rc = lib.auradsp_projectm_load_preset(handle, cn_good.encode("utf-8"))
+        check(rc == 0, f"中文目录 .milk 加载返回 0（实得 {rc}）")
         bad = os.path.join(tmp, "corrupt.milk")
         with open(bad, "wb") as f:
             # 与 Windows 版同款二进制垃圾：纯文本行会被 projectM 的

@@ -466,6 +466,49 @@ bad_rc = load_hrir(h_bad, [0.0, 0.0], [0.0] * 4, [0.0] * 4, 4)
 dll.auradsp_destroy(h_bad)
 check('hrtf_load rejects invalid taps', bad_rc != 0, 'rc=%d' % bad_rc)
 
+# ---- W-07（第 8 轮）：矩阵多声道 + 扬声器目标下 HRIR 必须生效 ----
+print()
+print("=== matrix speaker target HRIR ===")
+
+
+def matrix_speaker_hrir(enable_hrtf):
+    h = make(8, binaural=0, mode=0, output=2, room=0.0, mix=1.0, motion=0)
+    if enable_hrtf:
+        taps3 = 16
+        left3 = [0.0] * taps3
+        right3 = [0.0] * taps3
+        left3[10] = 1.0
+        right3[10] = 1.0
+        rc = load_hrir(h, [0.0, 0.0], left3, right3, taps3, SR)
+        check('matrix speaker HRIR load accepted', rc == 0, 'rc=%d' % rc)
+        dll.auradsp_set_param(h, b'spatial.hrtf', ctypes.byref(i32(1)), 4)
+    frames = 8
+    outs = []
+    n0 = 0
+    for b in range(frames):
+        buf = (ctypes.c_float * (BLOCK * 8))()
+        for i in range(BLOCK):
+            v = 0.25 * math.sin(2 * math.pi * 440.0 * (n0 + i) / SR)
+            buf[i * 8 + 0] = v
+            buf[i * 8 + 1] = v
+        out = (ctypes.c_float * (BLOCK * 8))()
+        dll.auradsp_process(h, buf, out, BLOCK)
+        if b == frames - 1:
+            outs = [out[i] for i in range(BLOCK * 8)]
+        n0 += BLOCK
+    dll.auradsp_destroy(h)
+    return outs
+
+
+hrtf_off = matrix_speaker_hrir(False)
+hrtf_on = matrix_speaker_hrir(True)
+diff_rms = math.sqrt(sum((a - b) ** 2 for a, b in zip(hrtf_off, hrtf_on)) /
+                     max(1, len(hrtf_off)))
+on_rms = math.sqrt(sum(v * v for v in hrtf_on) / max(1, len(hrtf_on)))
+check('matrix 8ch speaker target: HRIR on changes output',
+      math.isfinite(diff_rms) and diff_rms > 1e-3 and on_rms > 1e-4,
+      'diff_rms=%.6f on_rms=%.6f' % (diff_rms, on_rms))
+
 # ---- RV18-ENG-24：5.1.2 已移除，引擎拒绝 channels.layout=1 ----
 print("\n=== channels.layout retired ===")
 

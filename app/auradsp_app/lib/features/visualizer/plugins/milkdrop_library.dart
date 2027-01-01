@@ -119,6 +119,27 @@ abstract final class MilkdropLibrary {
     return displayName(path);
   }
 
+  /// 预设分组键：直接导入的单文件 Common 用 `file:` 前缀，文件夹
+  /// 分类用 `dir:` 前缀（与 HUD 菜单的 _MilkdropGroup.key 同构）。
+  static String presetGroupKey({
+    required String category,
+    required bool isLooseFile,
+  }) => '${isLooseFile ? 'file' : 'dir'}:${category.trim()}';
+
+  /// 预设分组的唯一排序口径：单文件 Common 最前，其余按原始文件夹名
+  /// （保留 `01_` 等排序前缀）不区分大小写排序。菜单列表与底栏左右
+  /// 切换必须共用本函数，否则左右切换顺序会与预设库文件夹顺序脱节。
+  static int comparePresetGroupKeys(String a, String b) {
+    final aLoose = a.startsWith('file:');
+    final bLoose = b.startsWith('file:');
+    if (aLoose != bLoose) return aLoose ? -1 : 1;
+    final aCat = a.substring(a.indexOf(':') + 1).trim().toLowerCase();
+    final bCat = b.substring(b.indexOf(':') + 1).trim().toLowerCase();
+    final byCat = aCat.compareTo(bCat);
+    if (byCat != 0) return byCat;
+    return a.toLowerCase().compareTo(b.toLowerCase());
+  }
+
   /// 文件夹显示名：去掉 `01_` 这类排序前缀、下划线/连字符转空格并
   /// 首字母大写。只影响显示，路径与持久化仍用原始目录名。
   static String prettyFolderLabel(String raw) {

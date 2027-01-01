@@ -575,6 +575,27 @@ try:
     def telemetry_f32(offset):
         return _telemetry_read(offset, '<f')
 
+    def telemetry_floats(offset, count):
+        h = _kernel32.OpenFileMappingW(
+            0x0004, False, 'Local\\AuraDSP_AsioDriverTelemetry')
+        if not h:
+            return None
+        try:
+            view = _kernel32.MapViewOfFile(ctypes.c_void_p(h), 0x0004,
+                                           0, 0, 4096)
+            if not view:
+                return None
+            try:
+                buf = (ctypes.c_char * 4096).from_address(view)
+                if struct.unpack_from('<I', buf, 0)[0] != 0x54444141:
+                    return None
+                return [struct.unpack_from('<f', buf, offset + 4 * i)[0]
+                        for i in range(count)]
+            finally:
+                _kernel32.UnmapViewOfFile(ctypes.c_void_p(view))
+        finally:
+            _kernel32.CloseHandle(ctypes.c_void_p(h))
+
 
     switch_count = 0
     test_mode = 'sine'
@@ -745,6 +766,14 @@ try:
         pk_a = peak_of(out_l)
         check('Bypass=1 (via params block) dry waveform matches input peak 0.2 (+-2%)',
               abs(pk_a - inp_peak) < inp_peak * 0.02, f'peak={pk_a:.4f}')
+        spec_bypass = telemetry_floats(264, 32)
+        if spec_bypass is None:
+            print('NOTE telemetry spectrum bypass check skipped: telemetry '
+                  'block unavailable')
+        else:
+            check('Bypass=1 zeroes telemetry spectrum (no stale bars)',
+                  max(abs(v) for v in spec_bypass) < 1e-6,
+                  'max=%.6f' % max(abs(v) for v in spec_bypass))
 
         # 先读取处理态 0 dB 基线。旁路干声用于验证 ASIO 缓冲直通，
         # 不能作为默认处理链的增益基线；默认链包含动态效果，需充分预热。
@@ -760,6 +789,23 @@ try:
         # 拍板后调整门禁，不得放宽容差。
         check('Active DSP 0dB is unity through default chain (vs injected sine peak, +-2%)',
               abs(pk_0db - inp_peak) < inp_peak * 0.02, f'peak={pk_0db:.4f}')
+        spec_active = telemetry_floats(264, 32)
+        if spec_active is None:
+            print('NOTE telemetry spectrum active check skipped: telemetry '
+                  'block unavailable')
+        else:
+            check('Active DSP publishes non-zero telemetry spectrum',
+                  max(spec_active) > 1e-4,
+                  'max=%.6f' % max(spec_active))
+        eng_ch2 = telemetry_u32(588)
+        eng_mode2 = telemetry_u32(592)
+        eng_ready2 = telemetry_u32(596)
+        if eng_ch2 is None and not _block_ok:
+            print('NOTE telemetry v5 engine geometry check skipped')
+        else:
+            check('telemetry v5 reports active 2ch matrix engine',
+                  eng_ch2 == 2 and eng_mode2 == 0 and eng_ready2 == 1,
+                  f'ch={eng_ch2} mode={eng_mode2} ready={eng_ready2}')
 
         # 测试 B：与相同实例、相同处理链预热后的 0 dB 比较，保持 ±2% 比例容差。
         params_publish('post.gain=6.0', 0)
@@ -936,7 +982,13 @@ try:
         print('NOTE telemetry v4 per-channel check skipped: telemetry '
               'block unavailable in this environment')
     else:
-        check('telemetry version == 4', tele_ver == 4, f'ver={tele_ver}')
+        check('telemetry version == 5', tele_ver == 5, f'ver={tele_ver}')
+        eng_ch6 = telemetry_u32(588)
+        eng_mode6 = telemetry_u32(592)
+        eng_ready6 = telemetry_u32(596)
+        check('telemetry v5 engine geometry (6ch matrix)',
+              eng_ch6 == 6 and eng_mode6 == 0 and eng_ready6 == 1,
+              f'ch={eng_ch6} mode={eng_mode6} ready={eng_ready6}')
         mch_mode[0] = 'ch4'
         time.sleep(0.15)
         pin = [telemetry_f32(520 + 4 * c) for c in range(8)]
@@ -1012,6 +1064,8 @@ try:
         )
 
         _sw8 = [0]
+        sig8 = [0.0] * 8
+        sig8[4] = 0.05
         def py_buffer_switch8(idx, direct):
             arr = ctypes.c_float * 256
             _sw8[0] += 1
@@ -1019,12 +1073,13 @@ try:
                 p = buf8[8 + o].buffers[idx]
                 if p:
                     b = arr.from_address(p)
-                    if o == 4:
-                        # [校准 2026-12-11] SL 喂 440Hz 正弦（峰 0.05），而非恒定
+                    amp = sig8[o]
+                    if amp != 0.0:
+                        # [校准 2026-12-11] 喂 440Hz 正弦（峰 0.05），而非恒定
                         # 直流——直流经引擎 DC 阻断器为瞬态，测不出稳态折叠幅度；
                         # 正弦稳态峰不受影响，断言的 0.0354/0.025/0.05 即稳态峰值。
                         for i in range(256):
-                            b[i] = 0.05 * math.sin(
+                            b[i] = amp * math.sin(
                                 2.0 * math.pi * 440.0 * (_sw8[0] * 256 + i) / 48000.0)
                     else:
                         for i in range(256):
@@ -1058,6 +1113,12 @@ try:
                   and pout_m[1] < 0.005 and pout_m[2] < 0.005
                   and pout_m[3] < 0.005 and pout_m[5] < 0.005,
                   'pout=[' + ' '.join(f'{v:.4f}' for v in pout_m) + ']')
+        eng8_ch = telemetry_u32(588)
+        eng8_mode = telemetry_u32(592)
+        eng8_ready = telemetry_u32(596)
+        check('telemetry v5 engine geometry (stream 8 auto -> engine 8 matrix)',
+              eng8_ch == 8 and eng8_mode == 0 and eng8_ready == 1,
+              f'ch={eng8_ch} mode={eng8_mode} ready={eng8_ready}')
         params_publish('channels.mode=1', 0)
         time.sleep(0.45)
         pout_d = [telemetry_f32(552 + 4 * c) for c in range(8)]
@@ -1069,7 +1130,77 @@ try:
                   '(SL only 0.05)',
                   0.045 < pout_d[4] < 0.055 and pout_d[0] < 0.005,
                   'pout=[' + ' '.join(f'{v:.4f}' for v in pout_d) + ']')
-        params_publish('channels.mode=0', 0)
+        check('telemetry v5 engineMode follows mode=1',
+              telemetry_u32(592) == 1,
+              f'mode={telemetry_u32(592)}')
+
+        # ---- W6 / W-05 第 8 轮：流宽 8 + 手动 4.0，引擎宽/序与矩阵填充 ----
+        # 只喂流声道 6（8 宽流里的 BL）：4 宽离散引擎必须把它 gather 到引擎
+        # BL（索引 2），而不是把流前 4 位（FL FR C LFE）当成 4.0。
+        sig8[:] = [0.0] * 8
+        sig8[6] = 0.05
+        params_publish('channels.countMode=1;channels.count=4;'
+                       'channels.mode=1;channels.upmix_fill=0', 0)
+        time.sleep(0.55)
+        e_ch = telemetry_u32(588)
+        e_mode = telemetry_u32(592)
+        e_ready = telemetry_u32(596)
+        check('manual 4.0 with 8ch stream: engineChannels=4 mode=1 ready',
+              e_ch == 4 and e_mode == 1 and e_ready == 1,
+              f'ch={e_ch} mode={e_mode} ready={e_ready}')
+        check('manual 4.0 keeps DAW stream width 8 in telemetry',
+              telemetry_u32(24) == 8, f'dawCh={telemetry_u32(24)}')
+        pin4 = [telemetry_f32(520 + 4 * c) for c in range(4)]
+        pout4 = [telemetry_f32(552 + 4 * c) for c in range(4)]
+        if any(v is None for v in pin4 + pout4):
+            check('manual 4.0 discrete telemetry readable', False,
+                  f'pin={pin4} pout={pout4}')
+        else:
+            check('manual 4.0 discrete maps stream BL (slot 6) to engine BL (2)',
+                  pin4[2] > 0.045 and pin4[0] < 0.005 and
+                  pin4[1] < 0.005 and pin4[3] < 0.005,
+                  'pin=' + ' '.join(f'{v:.4f}' for v in pin4))
+            check('manual 4.0 discrete output keeps BL at engine slot 2',
+                  pout4[2] > 0.045 and pout4[0] < 0.005 and
+                  pout4[1] < 0.005 and pout4[3] < 0.005,
+                  'pout=' + ' '.join(f'{v:.4f}' for v in pout4))
+
+        # 矩阵 4.0：FL/FR 有源时 upmix_fill=0 不应铺满 BL/BR，fill=1 必须铺满。
+        sig8[:] = [0.0] * 8
+        sig8[0] = 0.05
+        sig8[1] = 0.05
+        params_publish('channels.countMode=1;channels.count=4;'
+                       'channels.mode=0;channels.upmix_fill=0', 0)
+        time.sleep(0.65)
+        pout_f0 = [telemetry_f32(552 + 4 * c) for c in range(4)]
+        params_publish('channels.countMode=1;channels.count=4;'
+                       'channels.mode=0;channels.upmix_fill=1', 0)
+        time.sleep(0.55)
+        pout_f1 = [telemetry_f32(552 + 4 * c) for c in range(4)]
+        if any(v is None for v in pout_f0 + pout_f1):
+            check('manual 4.0 matrix fill telemetry readable', False,
+                  f'f0={pout_f0} f1={pout_f1}')
+        else:
+            check('manual 4.0 matrix fill=0 leaves inactive BL/BR silent',
+                  pout_f0[0] > 0.01 and pout_f0[1] > 0.01 and
+                  pout_f0[2] < 0.005 and pout_f0[3] < 0.005,
+                  'pout=' + ' '.join(f'{v:.4f}' for v in pout_f0))
+            check('manual 4.0 matrix fill=1 fills BL/BR (matrix != discrete)',
+                  pout_f1[2] > 0.01 and pout_f1[3] > 0.01,
+                  'pout=' + ' '.join(f'{v:.4f}' for v in pout_f1))
+        check('manual 4.0 matrix telemetry engineMode=0',
+              telemetry_u32(592) == 0 and telemetry_u32(588) == 4,
+              f'ch={telemetry_u32(588)} mode={telemetry_u32(592)}')
+
+        # 自动档（countMode=0）回落到流宽 8；恢复默认信号供后续段落。
+        params_publish('channels.countMode=0;channels.mode=0;'
+                       'channels.upmix_fill=0', 0)
+        time.sleep(0.55)
+        check('auto countMode=0 restores engine width to stream width 8',
+              telemetry_u32(588) == 8 and telemetry_u32(592) == 0,
+              f'ch={telemetry_u32(588)} mode={telemetry_u32(592)}')
+        sig8[:] = [0.0] * 8
+        sig8[4] = 0.05
 
         check('stop (REAPER-order 8ch) S_OK', StopFunc(pAsio3.value) == 0)
         check('disposeBuffers (REAPER-order 8ch) S_OK', DisposeFunc(pAsio3.value) == 0)

@@ -47,6 +47,8 @@ class VisualizerConfigDrawer extends StatelessWidget {
     final l = l10nOf(context);
     // 桌面保持 320 逻辑像素；窄屏按 90% 宽度收缩，避免手机端溢出
     final drawerWidth = math.min(320.0, MediaQuery.sizeOf(context).width * 0.9);
+    // A-08：手机窄屏压缩抽屉按钮/选项/开关纵向尺寸与间距。
+    final compactTouch = context.usesTouchInput && context.isMobile;
 
     return Container(
       width: drawerWidth,
@@ -71,7 +73,12 @@ class VisualizerConfigDrawer extends StatelessWidget {
           children: [
             // 抽屉顶栏
             Container(
-              padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+              padding: EdgeInsets.fromLTRB(
+                16,
+                compactTouch ? 10 : 14,
+                12,
+                compactTouch ? 10 : 14,
+              ),
               decoration: BoxDecoration(
                 border: Border(bottom: BorderSide(color: p.hairline, width: 1)),
               ),
@@ -105,9 +112,9 @@ class VisualizerConfigDrawer extends StatelessWidget {
             // 参数列表
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.symmetric(
+                padding: EdgeInsets.symmetric(
                   horizontal: 16,
-                  vertical: 12,
+                  vertical: compactTouch ? 8 : 12,
                 ),
                 children: [
                   // 0. 设置范围切换（2026-11-23 user 裁定）：全局
@@ -116,7 +123,9 @@ class VisualizerConfigDrawer extends StatelessWidget {
                   Row(
                     children: [
                       Expanded(
-                        child: SegmentedButton<bool>(
+                        child: SizedBox(
+                          height: compactTouch ? 32 : null,
+                          child: SegmentedButton<bool>(
                           segments: [
                             ButtonSegment(
                               value: false,
@@ -128,17 +137,30 @@ class VisualizerConfigDrawer extends StatelessWidget {
                             ),
                           ],
                           selected: {scopePreset},
-                          // UX-VIZ-09：触屏恢复标准密度/命中区。
+                          // UX-VIZ-09：触屏恢复标准密度/命中区；A-08 手机
+                          // 窄屏用 compact/shrinkWrap 收紧纵向。
                           style: ButtonStyle(
-                            visualDensity: context.usesTouchInput
-                                ? VisualDensity.standard
-                                : VisualDensity.compact,
-                            tapTargetSize: context.usesTouchInput
-                                ? MaterialTapTargetSize.padded
-                                : MaterialTapTargetSize.shrinkWrap,
+                            visualDensity: compactTouch
+                                ? VisualDensity.compact
+                                : (context.usesTouchInput
+                                    ? VisualDensity.standard
+                                    : VisualDensity.compact),
+                            tapTargetSize:
+                                (compactTouch || !context.usesTouchInput)
+                                    ? MaterialTapTargetSize.shrinkWrap
+                                    : MaterialTapTargetSize.padded,
+                            minimumSize: compactTouch
+                                ? WidgetStateProperty.all(
+                                    const Size(0, 32))
+                                : null,
+                            padding: compactTouch
+                                ? WidgetStateProperty.all(
+                                    const EdgeInsets.symmetric(horizontal: 8))
+                                : null,
                           ),
                           onSelectionChanged: (val) =>
                               onScopeChanged?.call(val.first),
+                          ),
                         ),
                       ),
                     ],
@@ -152,7 +174,7 @@ class VisualizerConfigDrawer extends StatelessWidget {
                       style: labelOf(p, size: 11, color: p.textDim),
                     ),
                   ],
-                  const SizedBox(height: 16),
+                  SizedBox(height: compactTouch ? 10 : 16),
 
                   // 1. 色彩主题选择
                   VisualizerDrawerSectionTitle(
@@ -165,7 +187,7 @@ class VisualizerConfigDrawer extends StatelessWidget {
                     onSelected: (theme) =>
                         onConfigChanged(config.copyWith(colorTheme: theme)),
                   ),
-                  const SizedBox(height: 20),
+                  SizedBox(height: compactTouch ? 12 : 20),
 
                   // 2. 核心动态调节
                   VisualizerDrawerSectionTitle(
@@ -223,7 +245,7 @@ class VisualizerConfigDrawer extends StatelessWidget {
                     onChangedEnd: (v) =>
                         onConfigChanged(config.copyWith(gravity: v)),
                   ),
-                  const SizedBox(height: 20),
+                  SizedBox(height: compactTouch ? 12 : 20),
 
                   // 3. 画面细节与辉光
                   VisualizerDrawerSectionTitle(
@@ -264,7 +286,7 @@ class VisualizerConfigDrawer extends StatelessWidget {
                     onChangedEnd: (v) =>
                         onConfigChanged(config.copyWith(lineWidth: v)),
                   ),
-                  const SizedBox(height: 12),
+                  SizedBox(height: compactTouch ? 8 : 12),
 
                   // 频段分度选择
                   Row(
@@ -282,27 +304,40 @@ class VisualizerConfigDrawer extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(width: 6),
-                            InfoBadge(message: l.visualizerBandsDensityInfo),
+                            InfoBadge(message: l.visualizerBandsDensityInfo, compact: true),
                           ],
                         ),
                       ),
-                      SegmentedButton<int>(
+                      SizedBox(
+                        height: compactTouch ? 32 : null,
+                        child: SegmentedButton<int>(
                         segments: const [
                           ButtonSegment(value: 32, label: Text('32')),
                           ButtonSegment(value: 64, label: Text('64')),
                         ],
                         selected: {config.barCount},
                         style: ButtonStyle(
-                          visualDensity: context.usesTouchInput
-                              ? VisualDensity.standard
-                              : VisualDensity.compact,
-                          tapTargetSize: context.usesTouchInput
-                              ? MaterialTapTargetSize.padded
-                              : MaterialTapTargetSize.shrinkWrap,
+                          visualDensity: compactTouch
+                              ? VisualDensity.compact
+                              : (context.usesTouchInput
+                                  ? VisualDensity.standard
+                                  : VisualDensity.compact),
+                          tapTargetSize:
+                              (compactTouch || !context.usesTouchInput)
+                                  ? MaterialTapTargetSize.shrinkWrap
+                                  : MaterialTapTargetSize.padded,
+                          minimumSize: compactTouch
+                              ? WidgetStateProperty.all(const Size(0, 32))
+                              : null,
+                          padding: compactTouch
+                              ? WidgetStateProperty.all(
+                                  const EdgeInsets.symmetric(horizontal: 8))
+                              : null,
                         ),
                         onSelectionChanged: (val) {
                           onConfigChanged(config.copyWith(barCount: val.first));
                         },
+                        ),
                       ),
                     ],
                   ),
@@ -330,7 +365,7 @@ class VisualizerConfigDrawer extends StatelessWidget {
                     onChanged: (v) =>
                         onConfigChanged(config.copyWith(showDbScale: v)),
                   ),
-                  const SizedBox(height: 12),
+                  SizedBox(height: compactTouch ? 8 : 12),
 
                   // 4. 歌词与字幕选项
                   VisualizerDrawerSectionTitle(
@@ -354,7 +389,7 @@ class VisualizerConfigDrawer extends StatelessWidget {
                     onChanged: (v) =>
                         onConfigChanged(config.copyWith(showTranslation: v)),
                   ),
-                  const SizedBox(height: 10),
+                  SizedBox(height: compactTouch ? 6 : 10),
                   // R6（2026-10-31）：在线歌词来源可选（默认自动依次回退）
                   VisualizerLyricsSourcePicker(
                     // UX-VIZ-20：与双语翻译同口径，歌词关闭时置灰。
@@ -373,7 +408,10 @@ class VisualizerConfigDrawer extends StatelessWidget {
 
             // 抽屉底栏：出厂复位（水平居中）
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              padding: EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: compactTouch ? 6 : 10,
+              ),
               decoration: BoxDecoration(
                 border: Border(top: BorderSide(color: p.hairline, width: 1)),
               ),
@@ -392,9 +430,10 @@ class VisualizerConfigDrawer extends StatelessWidget {
                     ),
                     style: OutlinedButton.styleFrom(
                       visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 8,
+                      minimumSize: compactTouch ? const Size(0, 32) : null,
+                      padding: EdgeInsets.symmetric(
+                        horizontal: compactTouch ? 12 : 14,
+                        vertical: compactTouch ? 5 : 8,
                       ),
                       foregroundColor: p.textDim,
                       side: BorderSide(color: p.hairline, width: 1),

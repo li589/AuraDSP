@@ -262,7 +262,7 @@ void main() {
       expect(find.byIcon(Icons.timeline_rounded), findsOneWidget);
     });
 
-    testWidgets('窄屏下声道下拉与延迟 chip 不溢出且延迟仍贴右缘', (tester) async {
+    testWidgets('窄屏下声道下拉与延迟 chip 能一行就一行且延迟贴右缘', (tester) async {
       tester.view.physicalSize = const Size(360, 1200);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -282,13 +282,14 @@ void main() {
       final rowFinder = find.byKey(const ValueKey('chainSpectrumControlsRow'));
       expect(rowFinder, findsOneWidget);
       final rowRect = tester.getRect(rowFinder);
-      // 窄屏：延迟 chip 下沉一行（靠近下方频谱图），声道下拉不再撑满整行。
+      // A-02：360 窄屏能放下一行时，声道下拉与右对齐延迟 chip 同行。
       expect(
-        latencyTextRect.top,
-        greaterThan(dropdownRect.bottom),
-        reason: '窄屏下延迟 chip 应下沉到下排列: '
+        (latencyTextRect.center.dy - dropdownRect.center.dy).abs(),
+        lessThan(4),
+        reason: '窄屏下声道下拉与延迟 chip 应同行: '
             'dropdown=$dropdownRect latency=$latencyTextRect row=$rowRect',
       );
+      expect(dropdownRect.right, lessThan(latencyTextRect.left));
       expect(dropdownRect.width, lessThan(rowRect.width - 24));
     });
 

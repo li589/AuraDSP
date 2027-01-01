@@ -8,6 +8,7 @@ import 'package:auradsp_app/core/theme.dart';
 import 'package:auradsp_app/features/effects_page.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Widget _wrap(Widget child, AppModel model) => MaterialApp(
@@ -278,4 +279,37 @@ void main() {
       expect(find.text('直通 (立体声/矩阵路径)'), findsNothing);
     });
   });
+  testWidgets('A-02：手机窄屏声道 chip 纵向收紧到 32 档', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(360, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final model = AppModel(testing: true);
+    addTearDown(model.dispose);
+    model.setInt('channels.mode', 1);
+    model.setChannelsCountMode(1);
+    model.setChannelsCount(6);
+
+    await tester.pumpWidget(_wrap(
+      ChannelRoutingSelector(model: model, paramKey: 'eq.channels'),
+      model,
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(InkWell).first);
+    await tester.pumpAndSettle();
+
+    final chip = tester.getRect(find.text('FL'));
+    expect(chip.height, lessThan(24));
+    final box = tester.getRect(
+      find.ancestor(
+        of: find.text('FL'),
+        matching: find.byType(AnimatedContainer),
+      ).first,
+    );
+    expect(box.height, closeTo(32, 2),
+        reason: '手机窄屏 FL/FR 等声道按钮应约 32 高，不再 44');
+  });
+
 }
