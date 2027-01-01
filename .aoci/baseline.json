@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-21T02:23:05Z",
-  "updated_at": "2027-01-01T09:42:11Z",
+  "updated_at": "2027-01-01T09:48:26Z",
   "files": {
     ".ai/README.md": {
       "role": "index",
@@ -395,9 +395,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "ff066792a913a506d2c6c805aed44e5382ca0b13fa553e352f757e4b664f0a1e",
-      "size": 1295082,
-      "normalized_sha256": "ff066792a913a506d2c6c805aed44e5382ca0b13fa553e352f757e4b664f0a1e"
+      "sha256": "3b17f43f4dbcb608893aac447a0631e97725a028a28bd107791c3917b691de5a",
+      "size": 1296236,
+      "normalized_sha256": "3b17f43f4dbcb608893aac447a0631e97725a028a28bd107791c3917b691de5a"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -7952,9 +7952,9 @@
     },
     "docs/00-总览/ADR与方案文档规范-2027-01-01.md": {
       "role": "index",
-      "sha256": "0fc0fff2643beb427127496794b65bfca929e52b4bec9e48487b71d941e34751",
+      "sha256": "7276f9338fd4b2998e6f6580a925b81e7596730ae877eb623122d5dd703e0481",
       "size": 8495,
-      "normalized_sha256": "0fc0fff2643beb427127496794b65bfca929e52b4bec9e48487b71d941e34751"
+      "normalized_sha256": "7276f9338fd4b2998e6f6580a925b81e7596730ae877eb623122d5dd703e0481"
     },
     "docs/00-总览/产品架构总览.md": {
       "role": "index",
@@ -7973,6 +7973,12 @@
       "sha256": "0a09d2ebc0a7d0bdbc9a8cffc5c9a9d24ab488908cf0f9c36591988f794879aa",
       "size": 12105,
       "normalized_sha256": "0a09d2ebc0a7d0bdbc9a8cffc5c9a9d24ab488908cf0f9c36591988f794879aa"
+    },
+    "docs/00-总览/真机测试项目单规范-2027-01-01.md": {
+      "role": "index",
+      "sha256": "1444100bd00f039d2d23c3fb40641518d3d158497a8356f360873f8c185aef8d",
+      "size": 5965,
+      "normalized_sha256": "1444100bd00f039d2d23c3fb40641518d3d158497a8356f360873f8c185aef8d"
     },
     "docs/00-总览/项目初衷.md": {
       "role": "index",
@@ -8744,9 +8750,9 @@
     },
     "docs/20-执行/文档全面复核与三端全量包-2026-12-29.md": {
       "role": "index",
-      "sha256": "cd95bd5f12281b44c2ba9bfa3ae3899b91331568a0992f5cd3f2f2f963f74710",
-      "size": 75703,
-      "normalized_sha256": "cd95bd5f12281b44c2ba9bfa3ae3899b91331568a0992f5cd3f2f2f963f74710"
+      "sha256": "d322d886e36f2e9820dccf2d7ac8528d8673ffb8daad3b44c7695c6b75415005",
+      "size": 75726,
+      "normalized_sha256": "d322d886e36f2e9820dccf2d7ac8528d8673ffb8daad3b44c7695c6b75415005"
     },
     "docs/20-执行/构建与产物规范化-2026-11-05.md": {
       "role": "index",
@@ -8808,11 +8814,11 @@
       "size": 6507,
       "normalized_sha256": "446281ac35ad23f717a70f93af51cda9994e49b8b2f365dc39d7e8683eecea43"
     },
-    "docs/20-执行/第一批测试项目详述-2026-12-29.md": {
+    "docs/20-执行/第一批真机测试项目-2026-12-29.md": {
       "role": "index",
-      "sha256": "c829f8b5988408a7803fcb3c4aec481be254bbaab539d3ba674355c2a2156e2b",
-      "size": 89047,
-      "normalized_sha256": "6ee8823dc369cb8dde36d3e6a33f21bb8d73d00eb7a45ccd3cdf07b78cc43b6f"
+      "sha256": "e3ef7376fe2117876fabbf97ebea29659a7f2c26c93acc356a30c6aaa94d8c4b",
+      "size": 88581,
+      "normalized_sha256": "e3ef7376fe2117876fabbf97ebea29659a7f2c26c93acc356a30c6aaa94d8c4b"
     },
     "docs/20-执行/编辑器分段段落架构-立项-2026-12-28.md": {
       "role": "index",
@@ -10574,9 +10580,9 @@
     },
     "docs/README.md": {
       "role": "index",
-      "sha256": "d68b36289da8da583e82e4f515f9ae2bdccaae4ffbdf55b15d461559f6a582ce",
-      "size": 101500,
-      "normalized_sha256": "e7be23b868deaa1753573b413f9f403c22ab4d73d48eaef1bc6ee7aa730cce54"
+      "sha256": "55bc84f4de25eae1c29c3ddde4e67e2015dce00c6f8ca5001192e0e26b04c215",
+      "size": 101486,
+      "normalized_sha256": "55bc84f4de25eae1c29c3ddde4e67e2015dce00c6f8ca5001192e0e26b04c215"
     },
     "docs/adr/ADR-001-windows-v1-process-level.md": {
       "role": "index",
