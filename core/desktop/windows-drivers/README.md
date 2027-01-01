@@ -1,5 +1,7 @@
 # core/desktop/windows-drivers/ — Windows 底层驱动套件（SPEC-WIN-DRIVER-001）
 
+> 版本：v1.0（2027-01-01 按真相源规范补录版本头；驱动套件口径演进见各 dated 审查与实施记录）
+
 > 与 `engine/`（DSP 算法）彻底解耦：本目录只做传输与格式搬运，
 > 不承载任何具体音效算法；仅依赖 Windows SDK（用户态）/ WDK（内核态）。
 > APP 侧音频后端四模式（vaio/vbcallback/sysapo/asio）见 `app/auradsp_app/lib/core/audio_modes.dart`，

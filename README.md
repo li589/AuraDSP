@@ -46,12 +46,13 @@ UI 与引擎之间只有一层 **C ABI**（`engine/auradsp_engine.h`）：UI 不
 - **自研 DSP 链**：12 个自研效果 TU + 12 级经典算法链（可重排序）+ 卷积 / DDC / EEL2 可编程脚本；
   参数与预设全数据驱动，引擎参数表单一真源、双端对账门禁看守。
 - **真插件宿主**：VST3 / CLAP / VST2 三格式、4 槽 × 5 级插入；64 位进程内加载，
-  32 位自动经 `plugin_host_x86` 位桥隔离；原生编辑器窗口在 Windows 与 Linux（X11）双平台对等开放，
+  32 位自动经 `plugin_host_x86` 位桥隔离，Windows ARM64 走原生 `plugin_host_arm64` 宿主（PLG-57 三架构路由）；
+  原生编辑器窗口在 Windows 与 Linux（X11）双平台对等开放，
   特调名单插件的编辑器走专用子宿主进程隔离。
 - **多声道全链**：2 / 4 / 6 / 8 声道（立体声 / 4.0 / 5.1 / 7.1）从采集、处理到输出全程贯通，
   声道序以引擎 `channel_map.h` 为单一真相。
 - **系统级集成**：自研 AuraVAIO 内核虚拟声卡（多声道 WaveRT）、虚拟 ASIO、系统 APO、Voicemeeter 回调桥。
-- **工程纪律**：RT 线程零分配零锁零 IO；主 CI 12 个 job；288 个已登记冒烟脚本与多道脚本门禁。
+- **工程纪律**：RT 线程零分配零锁零 IO；主 CI 12 个 job；296 个已登记冒烟脚本与多道脚本门禁。
 
 三条贯穿全仓的约束（细节见 [`AGENT.md`](AGENT.md)）：
 
@@ -116,7 +117,7 @@ python tools/run.py list                      # 列出全部已注册工具与�
 > **版本漂移是最常见的构建失败源**。A5（2026-12-14）从 Flutter 3.47.9 升到 3.50.3 后，
 > 若仍把旧 SDK 手动塞进 PATH，Dart 3.13.7 会顶上来导致 pub 解析失败；CI 已五处钉版，
 > 本机请同步切换 PATH / IDE，并以 `check-toolchain --probe` 结果为准。详见
-> [`docs/20-执行/A5工具链升级执行记录-2026-12-14.md`](docs/20-执行/A5工具链升级执行记录-2026-12-14.md)。
+> [`docs/90-归档/20-执行/A5工具链升级执行记录-2026-12-14.md`](docs/90-归档/20-执行/A5工具链升级执行记录-2026-12-14.md)。
 
 ## 从源码构建
 
@@ -271,7 +272,7 @@ Post-Reverb / Post-Limiter），挂载即旁路、解旁路才进链。EEL2 脚�
 | 门禁 | 覆盖 |
 |---|---|
 | `flutter analyze` / Dart 单测 | 全量 lib + test 零问题；单测按文件串行跑（CI J6/J8，`python tools/run.py gate dart-tests`） |
-| 引擎冒烟 `test/runner.py` | 288 个已登记冒烟脚本（含 EEL gmem 守卫与 47 资产 × 4 采样率矩阵）：DSP 正确性、插件生命周期、桥 ABI、竞态；按平台自动切换 |
+| 引擎冒烟 `test/runner.py` | 296 个已登记冒烟脚本（含 EEL gmem 守卫与 47 资产 × 4 采样率矩阵）：DSP 正确性、插件生命周期、桥 ABI、竞态；按平台自动切换 |
 | 脚本门禁 | `python tools/run.py gate all`：ABI 一致性 · 补丁编号 P-NNN · 静默异常留痕 · EEL 手册↔VM 对账 · 硬编码中文棘轮 · 资源守卫 |
 | CI（`.github/workflows/`） | 主 CI 12 个 job（`ci.yml` 11 + `windows-installer.yml` 1）：静态门禁 / 双平台引擎构建 / APO 构建 / Linux 冒烟 / ABI / 双平台 Dart 测试 / 资源守卫 / Linux 与 Android App 打包 / 安装器；另有 `pages.yml`（官网发布）、`linux-pack.yml`（Linux 打包验证）、`branch-flow-guard.yml`（分支流守卫）辅助工作流 |
 | 文档链接 | `python tools/run.py gate doc-links`（owner 裁定不进 CI；大量文档更新后**必须手跑**，活文档须 0 missing） |
@@ -305,7 +306,7 @@ source/        第三方参考仓库只读快照 · dist/ 发布产物（不进 
 | [`docs/00-总览/项目架构与开发规范.md`](docs/00-总览/项目架构与开发规范.md) | 工程唯一真相源：目录 / 分层 / 构建 / 已验证决策 |
 | [`docs/00-总览/产品架构总览.md`](docs/00-总览/产品架构总览.md) | 产品与品牌真相源：命名体系 / 形态矩阵 |
 | [`docs/20-执行/Android构建部署速查-2026-12-06.md`](docs/20-执行/Android构建部署速查-2026-12-06.md) | Android 构建 / 打包 / 真机部署命令表与已知坑 |
-| [`docs/20-执行/A5工具链升级执行记录-2026-12-14.md`](docs/20-执行/A5工具链升级执行记录-2026-12-14.md) | Flutter 3.50.3 / Dart 3.14.3 钉版与全量验证记录 |
+| [`docs/90-归档/20-执行/A5工具链升级执行记录-2026-12-14.md`](docs/90-归档/20-执行/A5工具链升级执行记录-2026-12-14.md) | Flutter 3.50.3 / Dart 3.14.3 钉版与全量验证记录 |
 | [`installer/README.md`](installer/README.md) | 三平台发行与安装程序体系总纲 |
 | [`installer/docs/01_distribution_architecture.md`](installer/docs/01_distribution_architecture.md) | 发行架构：版本规范 / 双平台产物 / 资源包独立版本线 |
 | [`promo-site/DESIGN.md`](promo-site/DESIGN.md) | 产品主页设计契约：视觉、排版、交互、性能与静态发布约束 |

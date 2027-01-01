@@ -4,7 +4,7 @@
 - 依据：业主 2026-12-21 对「EqualizerAPO 导入健壮性」的原始裁定 —— 该问题应作为单独大项解决；
   `Device:` / `Include:` / `Copy:` 语法不受支持时在导入界面提示并由用户选择（丢弃之后内容 / 丢弃作用域内容 / 无视限定词继续导入）；
   遇到多声道的直接导入转换为多声道脚本；数值合法域问题拒收该行并弹出提示；实时显示中对 APO 超限内容行颜色标注。
-- 相关：方案 [EqualizerAPO 导入健壮性与多声道转换方案（APO-IMP-1）](../10-架构/EqualizerAPO导入健壮性与多声道转换方案-2026-12-21.md)；
+- 相关：方案 [EqualizerAPO 导入健壮性与多声道转换方案（APO-IMP-1）](../90-归档/10-架构/EqualizerAPO导入健壮性与多声道转换方案-2026-12-21.md)；
   审查条目 APP1-12 / APP1-13 / APP1-41（`docs/30-审查/review-2026-12-18/recheck-app1.md`）；
   前史：2026-12-19 批 B 的失败关闭实现（`equalizer_apo_parser.dart` 与 `equalizer_apo_parser_hardening_test.dart`）
 - 关联 ADR：无（产品口径，不冲突既有 ADR）

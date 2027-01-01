@@ -1,5 +1,7 @@
 # AuraDSP 产品主页 · 设计契约 v9
 
+> 版本：v9（版本随标题演进；2027-01-01 按真相源规范补录显式版本头行）
+
 零构建、纯静态、多文件：`promo-site/index.html` + `assets/`（css / js / fonts / vendor）。
 视觉语言取自 Supabase 的近黑表面、发丝线边框与克制强调色，交互骨架复用
 Anatomy of Air 模板；产品对象替换为程序化 AuraDSP 信号链，不继承模板素材、
@@ -223,3 +225,11 @@ URL 使用 `#chapter-01` 至 `#chapter-10`。数字索引输入 clamp 到 `0..9`
 - 官网对外口径由「Windows / Linux 正式发行」「已发布」改为「即将发布」：Hero 版本行、平台徽标、路线图标题与桌面卡、下载卡范围说明、meta 描述与 docs-extra.js 能力矩阵三语同步；桌面徽标/状态胶囊改用 is-dev 样式。
 - site.js 三语翻译与 docs-extra.js 口径说明同步：新增「即将发布 / Coming soon / 近日公開」，移除「已发布」定义；Android 仍按「可用 / 模块可用」能力口径展示。
 - 测试断言改为校验 status-pill is-dev 的「即将发布」，并禁止页面残留「正式发行」「已发布」；node --test 全绿。
+
+## 18. 第十二阶段：Rootless 四模式与治理同步（2027-01-01）
+
+- Rootless 卡片由三模式改为**四模式**：普通独占 / **附加** / Shizuku 按应用 / 系统全局；附加模式说明「抓全部应用并逐会话静音原声，处理声走普通媒体流，免 Shizuku」（对应 2026-12-31《Android Rootless附加模式方案》交付）。
+- 远期路线 M-A4 注记更新为「Root 增强 per-app 与 Rootless 附加模式已落地，余产品化」。
+- `docs-extra.js` capability-matrix 三语同步：Rootless APK 括注改为（普通独占 / 附加 / Shizuku / 系统全局）/ (Plain exclusive / Attach / Shizuku / System-wide) /（通常独占 / アタッチ / Shizuku / システム全域）。
+- 字体子集未重建（子集化工具不在仓内）：新增字符按 `fonts.css` 既定策略回退系统字体（沿 §13 先例），后续重建子集时补齐。
+- 验证：`node --test tests/*.test.mjs` 56/56 全绿；观感未动，纯内容口径更新。
