@@ -49,6 +49,56 @@ int pluginBinaryBitness(const std::wstring& binaryPath) {
     return 0;
 }
 
+PluginBinaryArch pluginBinaryArch(const std::wstring& binaryPath) {
+    const std::string path = wideToUtf8(binaryPath);
+    FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f) return PluginBinaryArch::Unknown;
+    unsigned char h[20] = {0};
+    const size_t n = std::fread(h, 1, sizeof(h), f);
+    std::fclose(f);
+    if (n < 20 || h[0] != 0x7F || h[1] != 'E' || h[2] != 'L' || h[3] != 'F') {
+        return PluginBinaryArch::Unknown;
+    }
+    if (h[4] != 1 && h[4] != 2) return PluginBinaryArch::Unknown;
+    const bool le = (h[5] == 1);
+    if (!le && h[5] != 2) return PluginBinaryArch::Unknown;
+    const uint16_t machine = le
+        ? static_cast<uint16_t>(h[18] | (static_cast<uint16_t>(h[19]) << 8))
+        : static_cast<uint16_t>((static_cast<uint16_t>(h[18]) << 8) | h[19]);
+    switch (machine) {
+        case 3:   return PluginBinaryArch::X86;    // EM_386
+        case 62:  return PluginBinaryArch::X64;    // EM_X86_64
+        case 183: return PluginBinaryArch::Arm64;  // EM_AARCH64
+        default:  return PluginBinaryArch::Unknown;
+    }
+}
+
+const char* pluginBinaryArchName(PluginBinaryArch arch) {
+    switch (arch) {
+        case PluginBinaryArch::X86:   return "x86";
+        case PluginBinaryArch::X64:   return "x64";
+        case PluginBinaryArch::Arm64: return "arm64";
+        default:                      return "";
+    }
+}
+
+PluginBinaryArch hostNativeArch() {
+    return pluginArchForHostArch(hostNativeHostArch());
+}
+
+const char* hostNativeArchName() {
+    return pluginBinaryArchName(hostNativeArch());
+}
+
+bool hostArchRunnable(PluginBinaryArch arch) {
+    if (arch == PluginBinaryArch::Unknown) return false;
+    if (arch == hostNativeArch()) return true;
+    // Linux x64 既有 32 位位桥（plugin_host_x86）：可执行性由 start() 的
+    // X_OK 检查兜底，这里不把 x86 判成不可运行。
+    return hostNativeArch() == PluginBinaryArch::X64 &&
+           arch == PluginBinaryArch::X86;
+}
+
 /* 目标平台探测（2026-12-07）：与 Win32 版同语义。POSIX 宿主上扫到 PE
  * 或 Mach-O 插件时，位数探测同样是 0；必须区分「平台不同」与「32 位」
  * 「文件损坏」，否则用户会看到错误的 32 位提示。 */

@@ -102,7 +102,7 @@ if d is not None:
     if not d.get('ran'):
         print('NOTE parallel skipped: %s' % d.get('note', '?'))
     else:
-        # 位级一致 + 语义断言 + 遥测相等（exe 内 5 场景汇总）
+        # 位级一致 + 语义断言 + 遥测相等（exe 内 8 场景汇总，含 WIN-48 旁路/idle 测试信号）
         check('all scenarios ok (bit-exact/semantics/telemetry)', d.get('allOk') is True,
               'detail=%s' % d.get('detail', ''))
         check('perf assert ok', d.get('perfOk') is True,

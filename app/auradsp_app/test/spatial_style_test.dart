@@ -192,6 +192,47 @@ void main() {
       expect(m.spatialCenter, closeTo(0.64, 1e-9));
     });
 
+    test('手动改风格下方空间参数自动切自定义并先下发 style=3', () {
+      final m = AppModel(testing: true);
+      addTearDown(m.dispose);
+      m.setSpatialStyle(0);
+      m.sentParamsForTesting.clear();
+      m.setSpatialMix(0.5);
+      expect(m.spatialStyle, 3);
+      expect(m.sentParamsForTesting.map((e) => e['id']).toList(),
+          ['spatial.style', 'spatial.mix']);
+
+      m.setSpatialStyle(1);
+      m.sentParamsForTesting.clear();
+      m.setSpatialDistance(0.4);
+      expect(m.spatialStyle, 3);
+      expect(m.sentParamsForTesting.map((e) => e['id']).toList(),
+          ['spatial.style', 'spatial.distance']);
+
+      m.setSpatialStyle(2);
+      m.sentParamsForTesting.clear();
+      m.setSpatialElevation(12.0);
+      expect(m.spatialStyle, 3);
+      expect(m.sentParamsForTesting.map((e) => e['id']).toList(),
+          ['spatial.style', 'spatial.elevation']);
+    });
+
+    test('头追外部数据流（persist=false）不误切自定义态', () {
+      final m = AppModel(testing: true);
+      addTearDown(m.dispose);
+      m.setSpatialStyle(0);
+      m.sentParamsForTesting.clear();
+      m.setSpatialHeadAzim(12.0, persist: false);
+      m.setSpatialHeadPitch(8.0, persist: false);
+      m.setSpatialHeadRoll(3.0, persist: false);
+      expect(m.spatialStyle, 0);
+      expect(m.sentParamsForTesting.where((e) => e['id'] == 'spatial.style'),
+          isEmpty);
+
+      m.setSpatialHeadAzim(15.0);
+      expect(m.spatialStyle, 3);
+    });
+
     test('ParamRegistry.spatialStyle 暴露 4 档（含自定义）', () {
       expect(ParamRegistry.spatialStyle.max, 3);
       expect(ParamRegistry.spatialStyle.options, hasLength(4));

@@ -41,6 +41,13 @@ void ExpectBool(const char* name, bool got, bool want) {
     if (got != want) ++g_fail;
 }
 
+void ExpectStrVec(const char* name, const std::vector<std::wstring>& got,
+                  const std::vector<std::wstring>& want) {
+    const bool ok = got == want;
+    printf("[%s] %s\n", ok ? "PASS" : "FAIL", name);
+    if (!ok) ++g_fail;
+}
+
 // foreignIdx 完备性：与写集合不交、并集为全部位置槽 {1..8}。
 void ExpectForeignComplete(const char* name,
                            const apoplan::InstallPlan& p) {
@@ -238,6 +245,54 @@ int main() {
         o.lfx = VENDOR;
         ExpectBool("rec legacy only",
                    RecommendMode(o, true, OURS) == L"win7-sapo", true);
+    }
+
+    // ---- WIN-33：厂商槽位共存（REG_SZ 播种、GuidEq 判重、模式追加） ----
+    {
+        const std::wstring DEFAULT =
+            L"{C18E2F7E-933D-4965-B7D1-1EEF228D2AF3}";
+        const std::wstring DEFAULT_LO =
+            L"{c18e2f7e-933d-4965-b7d1-1eef228d2af3}";
+        using apoplan::AppendGuidIfMissing;
+        using apoplan::AssociationOverwritten;
+        using apoplan::MergeProcessingModes;
+        using apoplan::SeedGuidList;
+        ExpectStrVec("composite REG_SZ seed",
+                     SeedGuidList(false, VENDOR, {}), {VENDOR});
+        ExpectStrVec("composite REG_SZ empty seed",
+                     SeedGuidList(false, L"", {}), {});
+        ExpectStrVec("composite REG_MULTI_SZ seed",
+                     SeedGuidList(true, L"", {VENDOR, VENDOR2}),
+                     {VENDOR, VENDOR2});
+        ExpectStrVec("composite REG_SZ vendor + ours",
+                     AppendGuidIfMissing(SeedGuidList(false, VENDOR, {}),
+                                         OURS),
+                     {VENDOR, OURS});
+        ExpectStrVec("composite lowercase ours deduped",
+                     AppendGuidIfMissing({VENDOR, OURS_LO}, OURS),
+                     {VENDOR, OURS_LO});
+        ExpectStrVec("composite REG_SZ lowercase ours deduped",
+                     AppendGuidIfMissing(SeedGuidList(false, OURS_LO, {}),
+                                         OURS),
+                     {OURS_LO});
+        ExpectStrVec("processing modes append default",
+                     MergeProcessingModes({VENDOR}, DEFAULT),
+                     {VENDOR, DEFAULT});
+        ExpectStrVec("processing modes lowercase default deduped",
+                     MergeProcessingModes({VENDOR, DEFAULT_LO}, DEFAULT),
+                     {VENDOR, DEFAULT_LO});
+        ExpectStrVec("processing modes empty append default",
+                     MergeProcessingModes({}, DEFAULT), {DEFAULT});
+        ExpectBool("association empty not overwritten",
+                   AssociationOverwritten(L""), false);
+        ExpectBool("association null guid not overwritten",
+                   AssociationOverwritten(
+                       L"{00000000-0000-0000-0000-000000000000}"),
+                   false);
+        ExpectBool("association lowercase ours overwritten",
+                   AssociationOverwritten(OURS_LO), true);
+        ExpectBool("association vendor guid overwritten",
+                   AssociationOverwritten(VENDOR), true);
     }
 
     // ---- W2 快照版本 ----

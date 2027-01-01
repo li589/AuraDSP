@@ -48,6 +48,19 @@ void main() {
     expect(PlatformProfile.builtinResourcesDirOverride, isNull);
   });
 
+  test('portableStorageDir 只在便携标记在位时返回包内 portable_data', () {
+    final sep = Platform.pathSeparator;
+    final exeDir = '${sep}opt${sep}AuraDSP-Windows-x64';
+    expect(
+      PlatformProfile.portableStorageDir(exeDir: exeDir, flagPresent: false),
+      isNull,
+    );
+    expect(
+      PlatformProfile.portableStorageDir(exeDir: exeDir, flagPresent: true),
+      '$exeDir${sep}portable_data',
+    );
+  });
+
   test('AndroidAppStorage decodes filesDir from com.auradsp/storage channel', () async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
@@ -108,6 +121,14 @@ void main() {
       expect(c.startsWith(sep) || RegExp(r'^[A-Za-z]:').hasMatch(c), isTrue,
           reason: c);
     }
+  });
+
+  test('Linux projectM bridge candidates include bundle lib/auradsp_projectm_bridge.so',
+      () {
+    final c = PlatformProfile.linuxProjectMBridgeInstalledCandidates;
+    expect(c.first, 'lib/auradsp_projectm_bridge.so');
+    expect(c, contains('lib/libauradsp_projectm_bridge.so'));
+    expect(c, contains('engine/auradsp_projectm_bridge.so'));
   });
 
   test('资源库 specFor 复用 ResourceLocator 的非标准目录回退', () {

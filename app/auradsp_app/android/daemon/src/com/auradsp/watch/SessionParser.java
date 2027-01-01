@@ -9,14 +9,28 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * `dumpsys media.audio_policy` Players 段解析（守护进程版）。
+ * `dumpsys media.audio_policy` 播放器段解析（守护进程版）。
+ * 段头跨版本：旧版 `Players:`，Android 10+/13+ `AudioTrack Clients:` /
+ * `AudioTrack clients (N):`（A-05 真机反馈刷新不出应用即旧检查只认 Players）。
  *
  * 与 App 侧 SessionDump.kt 规则一致（两代格式），保持同步：
  *  - API 29+：`Session Id: N UID: M ... Content type: X Usage: Y`
  *  - API 33+：`Session ID: N; uid M; ... Content type: X Usage: Y`
  * 另解析 allowPlaybackCapture/packageName 日志段，供 UI 标注。
+ *
+ * AND-20（2026-12-29）：排除集合 = 调用方自身 uid（App 的 ownerUid，
+ * 不再用守护进程的 root uid 0）+ audioserver（1047）。前者避免自处理
+ * 回路，后者避免给 audioserver 内部会话挂效果；空名单「其余全部处理」
+ * 的语义不变。
  */
 public final class SessionParser {
+
+    /** Android AID_AUDIOSERVER（system/core/include/private/android_filesystem_config.h）。 */
+    public static final int AID_AUDIOSERVER = 1047;
+
+    public static boolean isExcludedUid(int uid, int selfUid) {
+        return uid == selfUid || uid == AID_AUDIOSERVER;
+    }
 
     public static final class Entry {
         public final int sessionId;
@@ -43,11 +57,18 @@ public final class SessionParser {
     private static final Pattern SESSION =
         Pattern.compile("Session Id:\\s*(\\d+)\\s+UID:\\s*(\\d+)" + BLOCK_BODY + "Attributes:" + BLOCK_BODY + "Content type:\\s*(\\w+)\\s*Usage:\\s*(\\w+)");
     private static final Pattern SESSION_33 =
-        Pattern.compile("Session ID:\\s*(\\d+);\\s*uid\\s*(\\d+);" + BLOCK_BODY + "Attributes:" + BLOCK_BODY + "Content type:\\s*(\\w+)\\s*Usage:\\s*(\\w+)");
+        Pattern.compile("Session ID:\\s*(\\d+);\\s*(?:uid|UID)\\s*(\\d+);?" + BLOCK_BODY + "Attributes:" + BLOCK_BODY + "Content type:\\s*(\\w+)\\s*Usage:\\s*(\\w+)");
+    private static final Pattern PLAYER_SECTION =
+        Pattern.compile("(?i)(?:\\bPlayers\\b|AudioTrack\\s+clients?\\b)");
     private static final Pattern CAPTURE_ALLOWED =
         Pattern.compile("allowPlaybackCapture=(\\S+)(?:\\s*,).+packageName=(\\S+)");
 
     private SessionParser() {
+    }
+
+    /** 输出是否含播放器段（新旧段头都认；无特征段视为查询失败）。 */
+    public static boolean hasPlayerSection(String dump) {
+        return dump != null && PLAYER_SECTION.matcher(dump).find();
     }
 
     public static List<Entry> parse(String dump, int selfUid, Map<Integer, String> pkgOfUid) {
@@ -70,7 +91,7 @@ public final class SessionParser {
             Integer sid = parseInt(r.sid);
             Integer uid = parseInt(r.uid);
             if (sid == null || uid == null) continue;
-            if (uid == selfUid) continue;
+            if (isExcludedUid(uid, selfUid)) continue;
             String pkg = pkgOfUid.get(uid);
             if (pkg == null) pkg = String.valueOf(uid);
             Boolean allowed = allowedByPkg.get(pkg);

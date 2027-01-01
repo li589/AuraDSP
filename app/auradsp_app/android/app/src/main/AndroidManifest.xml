@@ -1,4 +1,5 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <!-- M-A2 前台服务骨架：audio 处理要能离开前台继续跑，
          必须走 mediaPlayback 类型的前台服务；通知权限 33+ 才有。 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -13,11 +14,21 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 独占模式（S1）：压零/回卷媒体流音量、音量键增量镜像到通知流。 -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- Rootless 附加 / Shizuku 模式：直接读取 audio_policy 会话表以逐会话
+         静音原声（与 RootlessJamesDSP 同路径）。属 development 级权限，
+         可由一次性 `adb shell pm grant` 或 Shizuku 的 grantSelf 授予；
+         未授予时仍可捕获并靠控制会话广播尽量静音。 -->
+    <uses-permission
+        android:name="android.permission.DUMP"
+        tools:ignore="ProtectedPermissions" />
     <!-- 在线歌词检索（2026-12-04）：release 构建不会自动带 INTERNET，
          缺少时 HttpClient 直接抛 SocketException，歌词恒 notFound。 -->
     <uses-permission android:name="android.permission.INTERNET" />
 
     <application
+        android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
         android:label="@string/app_name"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"

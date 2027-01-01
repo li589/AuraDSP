@@ -226,6 +226,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get vaioStatusLoadFailed => '読み込み失敗';
 
   @override
+  String get vaioStatusRebootPending => '再起動が必要';
+
+  @override
   String vaioStatusReady(String track) {
     return '$track ドライバーの準備完了';
   }
@@ -985,6 +988,11 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
+  String sampleRatePinnedReplayFailed(int rate) {
+    return 'システムセッション実測：$rate Hz · 一部のパラメータが復元されませんでした';
+  }
+
+  @override
   String get sessionReasonUnsupportedWidth => 'この出力形式はまだ未対応';
 
   @override
@@ -995,6 +1003,9 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get sessionReasonGeometryMismatch => 'チャンネル幅はその場では変更できません';
+
+  @override
+  String get sessionReasonReplayFailed => '一部のパラメータが復元されませんでした';
 
   @override
   String get sessionReasonUnspecified => '具体的な理由は未報告';
@@ -3524,6 +3535,16 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
+  String plugArchIncompatibleBadge(String arch) {
+    return '$arch非対応';
+  }
+
+  @override
+  String plugArchIncompatibleHint(String arch) {
+    return 'このプラグインは$archアーキテクチャ用です。現在のホストでは読み込めません。対応するホストまたはプラグイン版をインストールしてください。';
+  }
+
+  @override
   String get plugUnreadableBadge => '読み込み不可';
 
   @override
@@ -4229,6 +4250,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get androidModePlain => '通常独占';
 
   @override
+  String get androidModeAttach => 'アタッチ';
+
+  @override
   String get androidModeShizukuShort => 'Shizuku';
 
   @override
@@ -4248,7 +4272,10 @@ class AppLocalizationsJa extends AppLocalizations {
       'システムの DynamicsProcessing でグローバル出力をその場で処理します。EQ/低音/コンプ/リミッターの近似のみ有効で、他のエフェクトは適用されません。Poweramp EQ や Wavelet など同じ方式のアプリとは併用できません。';
 
   @override
-  String get androidModePlainDesc => 'キャプチャして独占出力（Root 不要）';
+  String get androidModePlainDesc => '通知またはアラーム音声で独占出力';
+
+  @override
+  String get androidModeAttachDesc => '全アプリをキャプチャしセッションごとに元音声をミュート（Shizuku 不要）';
 
   @override
   String get exclusiveNoticeTitle => '通常独占モードの説明';
@@ -4264,7 +4291,11 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get exclusiveNoticeAlarm =>
-      'アラーム音声出力：処理後の音声は「アラーム」音声ストリームで再生され、サイレント/集中モードの影響を受けません。';
+      'アラーム音声出力：処理後の音声は通知またはアラーム音声ストリームで再生され、サイレント/集中モードでもアラームは遮られません。';
+
+  @override
+  String get exclusiveNoticeHeadphone =>
+      '注意：ヘッドホンや Bluetooth イヤホンを接続していても、アラーム音声は通常スマホのスピーカーから出力されます（ヘッドホンには出ません）。ヘッドホン出力が必要な場合は「アタッチ」または「Shizuku」モードを使用してください。';
 
   @override
   String get exclusiveNoticeMuted =>
@@ -4279,7 +4310,7 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
-  String get androidModeShizukuDesc => '選択したアプリのみ処理（Shizuku が必要）';
+  String get androidModeShizukuDesc => '選択したアプリのみ処理し元音声をミュート（Shizuku が必要）';
 
   @override
   String get androidModeClassicDesc => 'モジュール登録でシステム全体を処理（常駐サービス不要）';
@@ -4305,7 +4336,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get androidModeHint =>
-      '2つの接続形態：Rootless は Root なしで他アプリの再生音声をキャプチャして処理します。Root はシステムエフェクトモジュールで全システム音声を処理します。';
+      '2つの接続形態：Rootless は Root 不要（通常独占は通知/アラーム音声、アタッチ/Shizuku はセッションごとに元音声をミュート）。Root はシステムエフェクトモジュールで全システム音声を処理します。';
 
   @override
   String get androidPendingServiceHint =>
@@ -4316,6 +4347,24 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get androidModeRootEnhanced => 'Root・拡張';
+
+  @override
+  String get androidAttachHint =>
+      'メディア/ゲーム音声をすべてキャプチャし、セッションごとに元音声をミュートします。処理音は通常のメディアストリームで出力するため、ヘッドホン/Bluetooth も正常で、通知/アラームストリームを占有しません。キャプチャを禁止するアプリやエフェクトを拒否するアプリは無音または元音声が残る場合があります。';
+
+  @override
+  String get androidAttachDumpReady => '元音声ミュート準備完了（DUMP セッション権限あり）';
+
+  @override
+  String get androidAttachDumpMissing =>
+      'DUMP セッション権限がありません：一部アプリの元音声をミュートできず、二重音声や無音になる場合があります。Shizuku で一度許可するか、ADB で許可してください：';
+
+  @override
+  String get androidAttachGrantDump => 'Shizuku でセッション権限を許可';
+
+  @override
+  String get androidAttachDumpAdb =>
+      'adb shell pm grant com.auradsp.app android.permission.DUMP';
 
   @override
   String get androidShizukuNotInstalled =>
@@ -4329,7 +4378,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get androidShizukuNotGranted => 'AuraDSP に Shizuku の使用権限がありません。';
 
   @override
-  String get androidShizukuReady => 'Shizuku 準備完了：チェックしたアプリのみ処理します';
+  String get androidShizukuReady => 'Shizuku 準備完了：チェックしたアプリのみ処理し元音声をミュートします';
 
   @override
   String get androidShizukuRequest => '権限をリクエスト';
@@ -4347,7 +4396,8 @@ class AppLocalizationsJa extends AppLocalizations {
   String get androidSessionsEmpty => '再生中のアプリはありません';
 
   @override
-  String get androidSessionsHint => '未選択 = すべて処理；変更は次回の処理開始時に反映されます';
+  String get androidSessionsHint =>
+      '未選択 = すべて処理；チェックしたアプリはセッションごとに元音声をミュート；変更は次回の処理開始時に反映されます';
 
   @override
   String get androidSessionBlocked => 'このアプリはキャプチャを禁止しています';
@@ -4457,7 +4507,24 @@ class AppLocalizationsJa extends AppLocalizations {
   String get noticeExclusiveStarted => 'システム音声の排他処理を開始しました';
 
   @override
-  String get noticeCaptureSelectedApps => '選択したアプリの処理を開始しました（Shizuku）';
+  String get noticeAttachStarted =>
+      'アタッチ処理を開始しました（全アプリをキャプチャしセッションごとに元音声をミュート）';
+
+  @override
+  String get noticeAttachNoDump =>
+      'DUMP セッション権限がありません：一部アプリをミュートできず二重音声になる場合があります。ADB で一度許可するか、Shizuku モードで許可を取得してください';
+
+  @override
+  String get noticeAttachDumpGranted =>
+      'セッション権限を許可しました（アタッチモードは Shizuku の常駐不要）';
+
+  @override
+  String get noticeAttachDumpGrantFailed =>
+      'DUMP セッション権限を許可できませんでした：Shizuku の許可を確認するか、ADB で許可してください';
+
+  @override
+  String get noticeCaptureSelectedApps =>
+      '選択したアプリの処理を開始しました（Shizuku、セッションごとに元音声をミュート）';
 
   @override
   String get noticeCaptureSystemAudio => 'システム音声の処理を開始しました';
@@ -4612,7 +4679,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get noticeExclusiveFallbackShizuku =>
-      'Shizukuの準備ができていないため、通常のRootlessで全アプリを処理します';
+      'Shizuku の準備ができていないため、アタッチモードで全アプリを処理します（セッションごとに元音声をミュート）';
 
   @override
   String get noticeApoFileEffectsOff =>
@@ -4655,6 +4722,10 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get noticeVaioDriverRestart =>
       'AuraVAIOドライバーをインストールしました。旧ドライバーがメモリに残っているため、PCを再起動して新ドライバーを完全に有効化してください';
+
+  @override
+  String get noticeVaioDriverUninstallRestart =>
+      'AuraVAIOドライバーをアンインストールしました。旧ドライバーがメモリに残っているため、PCを再起動して完全に削除してください';
 
   @override
   String get noticeApoAutoAttached => 'System APOを前回使用したデバイスに自動で装着しました';
@@ -4792,6 +4863,11 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String noticeVaioBridgeStartFailed(String note) {
     return 'VAIOブリッジの開始に失敗しました：$note';
+  }
+
+  @override
+  String noticeVaioEndpointFallback(String requested, String actual) {
+    return 'VAIO 出力エンドポイント「$requested」が利用できないため、「$actual」に自動で切り替えました';
   }
 
   @override

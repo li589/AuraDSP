@@ -351,6 +351,60 @@ void main() {
       expect(_readScriptedSnapshot(words), isNull);
     });
 
+    test('稳定 v5 快照保留引擎几何字段并检查前后一致', () {
+      final words = _ScriptedTelemetryWords({
+        0: [0x54444141, 0x54444141],
+        1: [5, 5],
+        2: [100, 100],
+        3: [1, 1],
+        4: [10, 10],
+        5: [48000, 48000],
+        6: [8, 8],
+        7: [512, 512],
+        8: [100, 100],
+        9: [0, 0],
+        12: [7, 7],
+        14: [48000, 48000],
+        16: [0, 0],
+        17: [0, 0],
+        146: [42, 42],
+        147: [4, 4],
+        148: [1, 1],
+        149: [1, 1],
+      });
+
+      final snapshot = _readScriptedSnapshot(words);
+      expect(snapshot, isNotNull);
+      expect(snapshot!.version, 5);
+      expect(snapshot.requestSeq, 42);
+      expect(snapshot.dawCh, 8);
+      expect(snapshot.engineCh, 4);
+      expect(snapshot.engineMode, 1);
+      expect(snapshot.engineReady, isTrue);
+
+      final torn = _ScriptedTelemetryWords({
+        0: [0x54444141, 0x54444141],
+        1: [5, 5],
+        2: [100, 100],
+        3: [1, 1],
+        4: [10, 10],
+        5: [48000, 48000],
+        6: [8, 8],
+        7: [512, 512],
+        8: [100, 100],
+        9: [0, 0],
+        12: [7, 7],
+        14: [48000, 48000],
+        16: [0, 0],
+        17: [0, 0],
+        146: [42, 42],
+        147: [4, 8],
+        148: [1, 1],
+        149: [1, 1],
+      });
+      expect(_readScriptedSnapshot(torn), isNull);
+    });
+
     test('稳定 v4 快照保留 token、writerPid 与 stopped 状态', () {
       final words = _ScriptedTelemetryWords({
         0: [0x54444141, 0x54444141],
@@ -616,6 +670,35 @@ void main() {
           _asioStatusEvt(dawCh: 6, requestSeq: token, frames: 1));
       expect(m.displayChannelCount, 6);
       expect(m.vizChannelCount.value, 6);
+    });
+
+    test('v5 遥测 token 仍可确认虚拟档位请求（版本门 >=4）', () async {
+      final registry = _FakeRegistry();
+      final m = _virtualAsio(registry: registry);
+      final commands = _IsoCommands(m);
+      addTearDown(commands.close);
+      addTearDown(m.dispose);
+      m.asioInfo = {
+        'version': 5,
+        'writerPid': 100,
+        'driverRunning': false,
+        'dawSeen': 1,
+        'dawActive': 0,
+        'dawFrames': 100,
+        'dawCh': 8,
+      };
+
+      expect(m.setAsioDriverChannels(8), isTrue);
+      await commands.flush();
+      final token = commands.requestSeqs.single;
+      m.handleMessageForTesting(_asioStatusEvt(
+        dawCh: 8,
+        requestSeq: token,
+        version: 5,
+        frames: 1,
+      ));
+      expect(m.displayChannelCount, 8);
+      expect(m.vizChannelCount.value, 8);
     });
 
     test('旧 running=1 + 新 token 不确认，停启 epoch 后才接受 dawCh', () async {

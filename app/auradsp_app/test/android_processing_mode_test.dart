@@ -9,6 +9,8 @@ void main() {
     test('id 与枚举往返', () {
       expect(AndroidProcessingMode.fromId('rootless'),
           AndroidProcessingMode.rootlessExclusive);
+      expect(AndroidProcessingMode.fromId('rootless_attach'),
+          AndroidProcessingMode.rootlessAttach);
       expect(AndroidProcessingMode.fromId('rootless_shizuku'),
           AndroidProcessingMode.rootlessShizuku);
       expect(AndroidProcessingMode.fromId('root'),
@@ -22,7 +24,12 @@ void main() {
     test('依赖面：Root 两模式要 root+模块，Shizuku 模式要 Shizuku', () {
       expect(AndroidProcessingMode.rootlessExclusive.requiresRoot, isFalse);
       expect(AndroidProcessingMode.rootlessExclusive.requiresShizuku, isFalse);
+      expect(AndroidProcessingMode.rootlessExclusive.mutesSessions, isFalse);
+      expect(AndroidProcessingMode.rootlessAttach.requiresRoot, isFalse);
+      expect(AndroidProcessingMode.rootlessAttach.requiresShizuku, isFalse);
+      expect(AndroidProcessingMode.rootlessAttach.mutesSessions, isTrue);
       expect(AndroidProcessingMode.rootlessShizuku.requiresShizuku, isTrue);
+      expect(AndroidProcessingMode.rootlessShizuku.mutesSessions, isTrue);
       expect(AndroidProcessingMode.rootClassic.requiresRoot, isTrue);
       expect(AndroidProcessingMode.rootClassic.requiresShizuku, isFalse);
       expect(AndroidProcessingMode.rootEnhanced.requiresRoot, isTrue);
@@ -33,6 +40,10 @@ void main() {
       const effectAttached = false;
       expect(
           AndroidProcessingMode.rootlessExclusive.processingActive(
+              captureOn: captureOn, effectAttached: effectAttached),
+          isTrue);
+      expect(
+          AndroidProcessingMode.rootlessAttach.processingActive(
               captureOn: captureOn, effectAttached: effectAttached),
           isTrue);
       expect(
@@ -64,6 +75,10 @@ void main() {
       expect(
           r.availability(AndroidProcessingMode.rootlessExclusive).available,
           isTrue);
+      expect(
+          r.availability(AndroidProcessingMode.rootlessAttach).available,
+          isTrue,
+          reason: '附加模式不强制依赖 Shizuku/DUMP，缺权限时由设置页提示');
     });
 
     test('Shizuku 模式：已安装即可选（运行/授权由模式页引导补齐）', () {
@@ -177,6 +192,8 @@ void main() {
     test('family：Rootless 两模式归 rootless，Root 两模式归 root', () {
       expect(AndroidProcessingMode.rootlessExclusive.family,
           AndroidProcessingMode.familyRootless);
+      expect(AndroidProcessingMode.rootlessAttach.family,
+          AndroidProcessingMode.familyRootless);
       expect(AndroidProcessingMode.rootlessShizuku.family,
           AndroidProcessingMode.familyRootless);
       expect(AndroidProcessingMode.rootClassic.family,
@@ -189,6 +206,7 @@ void main() {
       expect(AndroidProcessingMode.modesOf(AndroidProcessingMode.familyRootless),
           [
             AndroidProcessingMode.rootlessExclusive,
+            AndroidProcessingMode.rootlessAttach,
             AndroidProcessingMode.rootlessShizuku,
             AndroidProcessingMode.systemFx,
           ]);

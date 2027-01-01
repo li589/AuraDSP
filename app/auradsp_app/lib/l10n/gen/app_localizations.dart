@@ -487,6 +487,12 @@ abstract class AppLocalizations {
   /// **'加载失败'**
   String get vaioStatusLoadFailed;
 
+  /// No description provided for @vaioStatusRebootPending.
+  ///
+  /// In zh, this message translates to:
+  /// **'需要重启'**
+  String get vaioStatusRebootPending;
+
   /// No description provided for @vaioStatusReady.
   ///
   /// In zh, this message translates to:
@@ -1837,6 +1843,12 @@ abstract class AppLocalizations {
   /// **'已旁通（{reason}）· 会话 {rate} Hz'**
   String sampleRatePinnedBypassed(String reason, int rate);
 
+  /// HAL 会话状态为 degraded(replay_failed) 时，采样率钉死态的卡内说明行；引擎仍在处理，只是部分参数未回放成功（条数由下方 sessionReplayFailedHint 显示）。
+  ///
+  /// In zh, this message translates to:
+  /// **'系统会话在用 {rate} Hz · 部分参数未恢复'**
+  String sampleRatePinnedReplayFailed(int rate);
+
   /// HAL 会话原因码 unsupported_width：该输出格式（采样率/格式组合）暂不支持。
   ///
   /// In zh, this message translates to:
@@ -1860,6 +1872,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'声道数不能直接改（要重建会话）'**
   String get sessionReasonGeometryMismatch;
+
+  /// HAL 会话原因码 replay_failed：换率/RESET 后部分参数未回放成功，引擎仍在处理。
+  ///
+  /// In zh, this message translates to:
+  /// **'部分参数未恢复'**
+  String get sessionReasonReplayFailed;
 
   /// HAL 会话原因码未知/为 none 时的兜底文案（旁通或降级但未给出成因）。
   ///
@@ -6493,6 +6511,18 @@ abstract class AppLocalizations {
   /// **'该插件是 {platform} 平台的二进制，当前 {host} 版本无法加载；请安装对应平台的版本。'**
   String plugPlatformIncompatibleHint(String platform, String host);
 
+  /// No description provided for @plugArchIncompatibleBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'{arch} 不兼容'**
+  String plugArchIncompatibleBadge(String arch);
+
+  /// No description provided for @plugArchIncompatibleHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'该插件为 {arch} 架构，当前宿主无法加载；请安装对应架构的宿主或插件版本。'**
+  String plugArchIncompatibleHint(String arch);
+
   /// No description provided for @plugUnreadableBadge.
   ///
   /// In zh, this message translates to:
@@ -7807,6 +7837,12 @@ abstract class AppLocalizations {
   /// **'普通独占'**
   String get androidModePlain;
 
+  /// No description provided for @androidModeAttach.
+  ///
+  /// In zh, this message translates to:
+  /// **'附加'**
+  String get androidModeAttach;
+
   /// No description provided for @androidModeShizukuShort.
   ///
   /// In zh, this message translates to:
@@ -7846,8 +7882,14 @@ abstract class AppLocalizations {
   /// No description provided for @androidModePlainDesc.
   ///
   /// In zh, this message translates to:
-  /// **'捕获并独占输出，无需 Root'**
+  /// **'利用通知或闹铃通道独占输出'**
   String get androidModePlainDesc;
+
+  /// No description provided for @androidModeAttachDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'抓全部应用并逐会话静音原声（免 Shizuku）'**
+  String get androidModeAttachDesc;
 
   /// No description provided for @exclusiveNoticeTitle.
   ///
@@ -7876,8 +7918,14 @@ abstract class AppLocalizations {
   /// No description provided for @exclusiveNoticeAlarm.
   ///
   /// In zh, this message translates to:
-  /// **'闹钟声音输出：处理后的声音走闹钟通道，静音和勿扰都不会拦它。'**
+  /// **'闹钟声音输出：处理后的声音走通知或闹钟通道，静音和勿扰都不会拦闹钟。'**
   String get exclusiveNoticeAlarm;
+
+  /// No description provided for @exclusiveNoticeHeadphone.
+  ///
+  /// In zh, this message translates to:
+  /// **'注意：连接耳机或蓝牙耳机时，闹钟通道通常仍从手机扬声器外放（不会走耳机）。需要耳机输出请改用「附加」或「Shizuku」模式。'**
+  String get exclusiveNoticeHeadphone;
 
   /// No description provided for @exclusiveNoticeMuted.
   ///
@@ -7900,7 +7948,7 @@ abstract class AppLocalizations {
   /// No description provided for @androidModeShizukuDesc.
   ///
   /// In zh, this message translates to:
-  /// **'只处理勾选的应用（需 Shizuku）'**
+  /// **'只处理勾选的应用并静音原声（需 Shizuku）'**
   String get androidModeShizukuDesc;
 
   /// No description provided for @androidModeClassicDesc.
@@ -7942,7 +7990,7 @@ abstract class AppLocalizations {
   /// No description provided for @androidModeHint.
   ///
   /// In zh, this message translates to:
-  /// **'两种用法：Rootless 不用 Root，抓其他应用的声音来处理；Root 用系统效果模块，接管全系统声音。'**
+  /// **'两种用法：Rootless 不用 Root（普通独占走通知/闹铃通道；附加/Shizuku 逐会话静音原声）；Root 用系统效果模块接管全系统声音。'**
   String get androidModeHint;
 
   /// No description provided for @androidPendingServiceHint.
@@ -7962,6 +8010,36 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'Root · 增强'**
   String get androidModeRootEnhanced;
+
+  /// No description provided for @androidAttachHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'抓取全部媒体/游戏声音并逐会话静音原声；处理声走普通媒体流，耳机/蓝牙正常输出，不占用通知/闹钟流。部分禁止捕获或拒绝效果的应用可能无声或残留原声。'**
+  String get androidAttachHint;
+
+  /// No description provided for @androidAttachDumpReady.
+  ///
+  /// In zh, this message translates to:
+  /// **'原声静音已就绪（已授予 DUMP 会话权限）'**
+  String get androidAttachDumpReady;
+
+  /// No description provided for @androidAttachDumpMissing.
+  ///
+  /// In zh, this message translates to:
+  /// **'未授予 DUMP 会话权限：部分应用可能无法静音原声（可能双音频或无声）。可借 Shizuku 授权一次，或用 ADB 授权：'**
+  String get androidAttachDumpMissing;
+
+  /// No description provided for @androidAttachGrantDump.
+  ///
+  /// In zh, this message translates to:
+  /// **'通过 Shizuku 授权会话权限'**
+  String get androidAttachGrantDump;
+
+  /// No description provided for @androidAttachDumpAdb.
+  ///
+  /// In zh, this message translates to:
+  /// **'adb shell pm grant com.auradsp.app android.permission.DUMP'**
+  String get androidAttachDumpAdb;
 
   /// No description provided for @androidShizukuNotInstalled.
   ///
@@ -7984,7 +8062,7 @@ abstract class AppLocalizations {
   /// No description provided for @androidShizukuReady.
   ///
   /// In zh, this message translates to:
-  /// **'Shizuku 已就绪：可只处理勾选的应用'**
+  /// **'Shizuku 已就绪：只处理勾选的应用，并静音其原声'**
   String get androidShizukuReady;
 
   /// No description provided for @androidShizukuRequest.
@@ -8020,7 +8098,7 @@ abstract class AppLocalizations {
   /// No description provided for @androidSessionsHint.
   ///
   /// In zh, this message translates to:
-  /// **'一个都不勾 = 全部处理；改动在下次开启处理时生效'**
+  /// **'一个都不勾 = 全部处理；勾选应用会逐会话静音原声；改动在下次开启处理时生效'**
   String get androidSessionsHint;
 
   /// No description provided for @androidSessionBlocked.
@@ -8227,10 +8305,34 @@ abstract class AppLocalizations {
   /// **'已开始独占处理系统音频'**
   String get noticeExclusiveStarted;
 
+  /// No description provided for @noticeAttachStarted.
+  ///
+  /// In zh, this message translates to:
+  /// **'已开始附加处理（抓取全部应用并逐会话静音原声）'**
+  String get noticeAttachStarted;
+
+  /// No description provided for @noticeAttachNoDump.
+  ///
+  /// In zh, this message translates to:
+  /// **'未授予 DUMP 会话权限：部分应用可能无法静音原声（可能双音频）；请用 ADB 授权一次或在 Shizuku 模式授权自动获取'**
+  String get noticeAttachNoDump;
+
+  /// No description provided for @noticeAttachDumpGranted.
+  ///
+  /// In zh, this message translates to:
+  /// **'会话权限已授予（附加模式不再需要 Shizuku 运行）'**
+  String get noticeAttachDumpGranted;
+
+  /// No description provided for @noticeAttachDumpGrantFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'未能授予 DUMP 会话权限：请确认 Shizuku 已授权，或用 ADB 授权'**
+  String get noticeAttachDumpGrantFailed;
+
   /// No description provided for @noticeCaptureSelectedApps.
   ///
   /// In zh, this message translates to:
-  /// **'已开始处理选中应用（Shizuku）'**
+  /// **'已开始处理选中应用（Shizuku，逐会话静音原声）'**
   String get noticeCaptureSelectedApps;
 
   /// No description provided for @noticeCaptureSystemAudio.
@@ -8476,7 +8578,7 @@ abstract class AppLocalizations {
   /// No description provided for @noticeExclusiveFallbackShizuku.
   ///
   /// In zh, this message translates to:
-  /// **'Shizuku 未就绪，已按普通 Rootless 处理全部应用'**
+  /// **'Shizuku 未就绪，已按附加模式处理全部应用（逐会话静音原声）'**
   String get noticeExclusiveFallbackShizuku;
 
   /// No description provided for @noticeApoFileEffectsOff.
@@ -8538,6 +8640,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'AuraVAIO 驱动已安装；旧驱动尚在内存中，请重启电脑使新驱动完全生效'**
   String get noticeVaioDriverRestart;
+
+  /// No description provided for @noticeVaioDriverUninstallRestart.
+  ///
+  /// In zh, this message translates to:
+  /// **'AuraVAIO 驱动已卸载；旧驱动尚在内存中，请重启电脑使其完全移除'**
+  String get noticeVaioDriverUninstallRestart;
 
   /// No description provided for @noticeApoAutoAttached.
   ///
@@ -8730,6 +8838,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'VAIO 桥启动失败：{note}'**
   String noticeVaioBridgeStartFailed(String note);
+
+  /// No description provided for @noticeVaioEndpointFallback.
+  ///
+  /// In zh, this message translates to:
+  /// **'VAIO 输出端点“{requested}”不可用，已自动回落到“{actual}”'**
+  String noticeVaioEndpointFallback(String requested, String actual);
 
   /// No description provided for @noticeParamBridgePartial.
   ///

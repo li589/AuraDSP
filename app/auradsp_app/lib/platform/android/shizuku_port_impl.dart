@@ -23,6 +23,7 @@ class AndroidShizukuPort implements ShizukuPort {
         granted: raw['granted'] == true,
         rootAvailable: raw['rootAvailable'] == true,
         moduleInstalled: raw['moduleInstalled'] == true,
+        dumpGranted: raw['dumpGranted'] == true,
       );
     } on PlatformException {
       return null;

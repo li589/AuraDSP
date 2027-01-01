@@ -12,6 +12,9 @@
 //   ng2        nbi=nbo=16（2 组并行 + 组外透传）
 //   mask_half  busMask=0x0F（半数组 mask 直通、半数进 DSP）
 //   null_grp   第 3 组 VB 未给 buffer（grpLive 死灯 + 早退，仍占认领位）
+//   bypass_tone    用户旁路 + 测试信号：主对输出测试信号（WIN-48）
+//   bypass_no_tone 用户旁路无测试信号：主对保持原始输入直通（WIN-48）
+//   idle_tone      组已 idle + 测试信号：RT 清 idle 并输出测试信号（WIN-48）
 //   straggler  B2：第 7 组（最高位，认领序最后）插件卡死——worker 进入
 //               引擎后不返回。验证 fan-in 2ms 截止（回调墙钟有界，不被
 //               钉死数秒）、超时后并行不停用（parallelOn 不被 RT 改动）、
@@ -84,7 +87,7 @@ inline LONGLONG HookedCompareExchange64(volatile LONGLONG* dst, LONGLONG value,
 
 constexpr int kCh = 64;                 // 8 组 × 8ch（VbAudioBuffer 上限 128）
 constexpr double kFakeCostUs = 250.0;   // 假插件人工成本（QPC 自旋校准）
-constexpr double kTwoPi = 6.283185307179586;
+constexpr double kTwoPi = 2.0 * 3.14159265358979;
 // B2 straggler 场景参数：卡死引擎自愈上界（测试不依赖它——释放由主线程
 // 保证；它只是"插件最终自己回来了"的兜底，防反向验证时无限挂死）。
 constexpr DWORD kHangSelfHealMs = 5000;
@@ -300,7 +303,8 @@ struct Rig {
     }
 
     // 填第 b 块输入：输出预置脏哨兵（捕捉"没被写"）；nullGroup 的组不给 buffer。
-    void FillInputs(int b, int ng, int nullGroup) {
+    // silent=true 时输入全零（模拟 idle 后测试信号启动，VB 主输入仍静音）。
+    void FillInputs(int b, int ng, int nullGroup, bool silent = false) {
         for (int ch = 0; ch < kCh; ++ch)
             for (int i = 0; i < 128; ++i) ab.w[ch][i] = -12345.0f;
         for (int g = 0; g < ng; ++g) {
@@ -308,6 +312,15 @@ struct Rig {
             if (g == nullGroup) {
                 ab.r[base] = nullptr;
                 ab.r[base + 1] = nullptr;
+                continue;
+            }
+            if (silent) {
+                for (int i = 0; i < 128; ++i) {
+                    ab.r[base][i] = 0.0f;
+                    ab.r[base + 1][i] = 0.0f;
+                }
+                for (int ch = base + 2; ch < base + 8; ++ch)
+                    for (int i = 0; i < 128; ++i) ab.r[ch][i] = 0.0f;
                 continue;
             }
             for (int i = 0; i < 128; ++i) {
@@ -320,7 +333,8 @@ struct Rig {
         }
         for (int ch = ng * 8; ch < kCh; ++ch)
             for (int i = 0; i < 128; ++i)
-                ab.r[ch][i] = 0.0005f * static_cast<float>(ch + i % 5);
+                ab.r[ch][i] = silent ? 0.0f
+                                     : 0.0005f * static_cast<float>(ch + i % 5);
     }
 };
 
@@ -353,7 +367,8 @@ struct ScenResult {
 
 // 跑一个场景：ser 串行 / par 并行，逐块位级比对 + 末块语义断言。
 ScenResult RunScenario(const char* name, int blocks, int ng, int nullGroup,
-                       long busMask, long testKind) {
+                       long busMask, long testKind, bool bypass = false,
+                       bool idle = false, bool silentInput = false) {
     ScenResult r;
     Rig ser, par;
     ser.Init();
@@ -382,6 +397,18 @@ ScenResult RunScenario(const char* name, int blocks, int ng, int nullGroup,
     }
     InterlockedExchange(&ser.ctx.testKind, testKind);
     InterlockedExchange(&par.ctx.testKind, testKind);
+    if (bypass) {
+        InterlockedExchange(&ser.ctx.userBypass, 1);
+        InterlockedExchange(&par.ctx.userBypass, 1);
+    }
+    if (idle) {
+        for (int g = 0; g < PumpCtx::kMaxGroups; ++g) {
+            ser.ctx.idle[g] = true;
+            par.ctx.idle[g] = true;
+            ser.ctx.idleSamples[g] = static_cast<uint64_t>(ser.ctx.sr) * 4;
+            par.ctx.idleSamples[g] = static_cast<uint64_t>(par.ctx.sr) * 4;
+        }
+    }
     ser.ab.nbi = ng * 8;
     par.ab.nbi = ng * 8;
     ser.ab.nbo = kCh;  // 输出满 64ch：ng<8 时组外透传（ch>=ng*8）真正被 exercising
@@ -391,8 +418,8 @@ ScenResult RunScenario(const char* name, int blocks, int ng, int nullGroup,
     LARGE_INTEGER t0, t1;
     double serTicks = 0.0, parTicks = 0.0;
     for (int b = 0; b < blocks; ++b) {
-        ser.FillInputs(b, ng, nullGroup);
-        par.FillInputs(b, ng, nullGroup);  // 确定性同值
+        ser.FillInputs(b, ng, nullGroup, silentInput);
+        par.FillInputs(b, ng, nullGroup, silentInput);  // 确定性同值
         QueryPerformanceCounter(&t0);
         OnVbCallback(&ser.ctx, kCbBufferOut, &ser.ab, 0);
         QueryPerformanceCounter(&t1);
@@ -456,11 +483,23 @@ ScenResult RunScenario(const char* name, int blocks, int ng, int nullGroup,
             continue;
         }
         const bool masked = (busMask & (1L << g)) == 0;
+        const bool bypassPath = bypass && !masked;
+        const bool idlePath = idle && !masked && !bypass && testKind == 0;
         for (int i = 0; i < 128; ++i) {
             float expL, expR;
-            if (masked) {
+            if (masked || idlePath) {
                 expL = R(base, i);
                 expR = R(base + 1, i);
+            } else if (bypassPath) {
+                if (testKind) {
+                    const long idx =
+                        static_cast<long>(b) * ng * 128 + g * 128 + i;
+                    expL = tone[idx];
+                    expR = expL;
+                } else {
+                    expL = R(base, i);
+                    expR = R(base + 1, i);
+                }
             } else if (testKind) {
                 const long idx = static_cast<long>(b) * ng * 128 + g * 128 + i;
                 expL = tone[idx] * gain + 1e-4f;
@@ -471,25 +510,28 @@ ScenResult RunScenario(const char* name, int blocks, int ng, int nullGroup,
             }
             if (W(base, i) != expL || W(base + 1, i) != expR) {
                 r.ok = false;
-                char buf[160];
+                char buf[192];
                 snprintf(buf, sizeof(buf),
-                         "g%d ch0 i%d got %.9g exp %.9g (masked=%d tone=%ld)",
-                         g, i, W(base, i), expL, masked ? 1 : 0,
-                         testKind);
+                         "g%d ch0 i%d got %.9g exp %.9g (masked=%d tone=%ld "
+                         "bypass=%d idle=%d)",
+                         g, i, W(base, i), expL, masked ? 1 : 0, testKind,
+                         bypass ? 1 : 0, idle ? 1 : 0);
                 r.why = buf;
                 break;
             }
         }
-        // 组内 2..7（非双耳）：掩码关的组整组直通（W==R）；进引擎
-        // 的组在工作声道之外一律清零（第四十七轮 S2 通道纪律——
-        // 旧「原样透传」断言随定罪废止：透传使声道数量/模式设置
-        // 在 VB 下完全失效，宾机实证输出恒 7.1）。
+        // 组内 2..7（非双耳）：掩码关/用户旁路/idle 直通的组整组直通
+        // （W==R）；进引擎的组在工作声道之外一律清零（第四十七轮 S2
+        // 通道纪律——旧「原样透传」断言随定罪废止：透传使声道数量/模式
+        // 设置在 VB 下完全失效，宾机实证输出恒 7.1）。
+        const bool innerPassthrough = masked || bypassPath || idlePath;
         for (int ch = base + 2; ch < base + 8 && r.ok; ++ch)
             for (int i = 0; i < 128; ++i)
-                if (W(ch, i) != (masked ? R(ch, i) : 0.0f)) {
+                if (W(ch, i) != (innerPassthrough ? R(ch, i) : 0.0f)) {
                     r.ok = false;
-                    r.why = masked ? "inner passthrough mismatch"
-                                   : "inner slot not zeroed (r47 discipline)";
+                    r.why = innerPassthrough
+                                ? "inner passthrough mismatch"
+                                : "inner slot not zeroed (r47 discipline)";
                     break;
                 }
     }
@@ -504,6 +546,15 @@ ScenResult RunScenario(const char* name, int blocks, int ng, int nullGroup,
     if (r.ok && ser.ctx.peakIn <= 0.0) {
         r.ok = false;
         r.why = "peakIn should be positive";
+    }
+    if (r.ok && idle && testKind != 0) {
+        for (int g = 0; g < ng; ++g) {
+            if (ser.ctx.idle[g] || ser.ctx.idleSamples[g] != 0) {
+                r.ok = false;
+                r.why = "idle not cleared by test signal";
+                break;
+            }
+        }
     }
 
     VmParallelShutdown(&par.ctx);
@@ -1128,13 +1179,19 @@ int main() {
         int nullGroup;
         long mask;
         long testKind;
+        bool bypass;
+        bool idle;
+        bool silentInput;
     };
     const Sc scenarios[] = {
-        {"full8", 40, 8, -1, 0xFF, 0},
-        {"full8_tone", 40, 8, -1, 0xFF, 1},
-        {"ng2", 20, 2, -1, 0xFF, 0},
-        {"mask_half", 20, 8, -1, 0x0F, 0},
-        {"null_grp", 20, 8, 3, 0xFF, 0},
+        {"full8", 40, 8, -1, 0xFF, 0, false, false, false},
+        {"full8_tone", 40, 8, -1, 0xFF, 1, false, false, false},
+        {"ng2", 20, 2, -1, 0xFF, 0, false, false, false},
+        {"mask_half", 20, 8, -1, 0x0F, 0, false, false, false},
+        {"null_grp", 20, 8, 3, 0xFF, 0, false, false, false},
+        {"bypass_tone", 20, 8, -1, 0xFF, 1, true, false, false},
+        {"bypass_no_tone", 20, 8, -1, 0xFF, 0, true, false, false},
+        {"idle_tone", 20, 8, -1, 0xFF, 1, false, true, true},
     };
     SYSTEM_INFO si;
     GetSystemInfo(&si);
@@ -1146,7 +1203,7 @@ int main() {
     int workers = 0;
     for (const auto& s : scenarios) {
         ScenResult r = RunScenario(s.name, s.blocks, s.ng, s.nullGroup, s.mask,
-                                   s.testKind);
+                                   s.testKind, s.bypass, s.idle, s.silentInput);
         workers = r.workers;
         if (!strcmp(s.name, "full8")) {
             fullSerUs = r.serUs;

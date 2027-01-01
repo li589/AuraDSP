@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "platform/port/module.h"
 #include "plugins/plugin_limits.h"
 
 namespace auradsp {
@@ -15,8 +16,10 @@ namespace ipc {
 constexpr uint32_t kMagic = 0x41555241u;   // "AURA"
 /* v5（2026-11-04）：Op::QueryMetadata 响应改为「u32 count + count × RemotePluginInfo」，
  * 深扫不再只服务 32 位 VST2 —— 引擎侧把深扫统一按位数分派给宿主，VST3 一包多插件
- * 也要能一次返回多条。引擎与宿主必须同版本；旧宿主进程会被 Hello 版本检查拒掉并重启。 */
-constexpr uint32_t kProtocolVersion = 5u;
+ * 也要能一次返回多条。引擎与宿主必须同版本；旧宿主进程会被 Hello 版本检查拒掉并重启。
+ * v6（2026-12-28，A-10）：新增 Op::LoadTrusted / Op::QueryMetadataTrusted，
+ * 携带 Dart 信任身份到宿主进程，宿主在真正 module_open 前按句柄复核并锁定。 */
+constexpr uint32_t kProtocolVersion = 6u;
 /* 单次元数据查询允许返回的最大条目数（防御畸形/恶意响应）。 */
 constexpr uint32_t kMaxMetadataBatch = 512u;
 /* 槽位数与总线通道上限来自 plugins/plugin_limits.h（唯一定义处）。 */
@@ -66,6 +69,12 @@ enum class Op : uint32_t {
      * 使「跳过插件自身 teardown」的特殊卸载在隔离进程内同口径
      * 生效。旧宿主不认识此 op 时回 status=0，客户端按失败处理。 */
     SetEditorQuarantine = 28,
+    /* A-10（v6，2026-12-28）：可信加载/可信元数据查询。payload 在旧
+     * Load/QueryMetadata 之后追加可信身份字段；宿主在 prepareInstance /
+     * queryMetadata 周围设置线程局部 platform::ModuleTrustedIdentity，module_open_utf8
+     * 按句柄锁定并复核身份。 */
+    LoadTrusted = 29,
+    QueryMetadataTrusted = 30,
 };
 
 enum class HostState : uint32_t {
@@ -234,6 +243,37 @@ private:
     size_t m_off = 0;
     bool m_ok = true;
 };
+
+/* A-10：可信身份跨进程序列化（与 Writer/Reader 同源，引擎与宿主同版本）。 */
+inline void writeTrustedIdentity(Writer& w, const platform::ModuleTrustedIdentity& t) {
+    w.str(t.resolvedPath);
+    w.str(t.binaryPath);
+    w.u8(t.isDirectory ? 1 : 0);
+    w.u64(t.size);
+    w.u64(t.modifiedUs);
+    w.u64(t.changedUs);
+    w.u32(t.mode);
+    w.u8(t.hasBinary ? 1 : 0);
+    w.u64(t.binarySize);
+    w.u64(t.binaryModifiedUs);
+    w.u64(t.binaryChangedUs);
+    w.u32(t.binaryMode);
+}
+
+inline bool readTrustedIdentity(Reader& r, platform::ModuleTrustedIdentity& t) {
+    uint8_t isDirectory = 0;
+    uint8_t hasBinary = 0;
+    if (!r.str(t.resolvedPath) || !r.str(t.binaryPath) ||
+        !r.u8(isDirectory) || !r.u64(t.size) || !r.u64(t.modifiedUs) ||
+        !r.u64(t.changedUs) || !r.u32(t.mode) || !r.u8(hasBinary) ||
+        !r.u64(t.binarySize) || !r.u64(t.binaryModifiedUs) ||
+        !r.u64(t.binaryChangedUs) || !r.u32(t.binaryMode)) {
+        return false;
+    }
+    t.isDirectory = isDirectory != 0;
+    t.hasBinary = hasBinary != 0;
+    return true;
+}
 
 } // namespace ipc
 } // namespace auradsp

@@ -117,18 +117,12 @@ WINDOWS_ONLY = {
 # 每条登记带 (复核日期, 跟踪标注)（RV22-TLS-12）：到期未恢复时汇总
 # 打 QUARANTINE-OVERDUE 点名，须重新登记理由并顺延日期——隔离不得
 # 无期限长期化（是否到期转失败属门禁强度裁定，未定前只点名不判红）。
-QUARANTINED = {
-    # 坐标化录制回放：基线几何录于 Windows 开发机真实 App
-    # （session-2026-12-07）。2026-12-09 实证：Linux 与 Windows
-    # 两个 CI runner 上测得几何逐位相同、且与录制基线系统性偏移
-    # （滑块行中心 +76px，开关位吻合），自入库提交 2adb3bfa 起
-    # 即从未在 flutter_test 环境通过；相关卡片/滑块代码自录制
-    # 前未变。基线是真机渲染几何，与测试环境渲染不等价。
-    # 恢复路径：在受控环境重新录制会话并经生成器再生基线
-    # （uitest 跨平台基线课题），在此之前全平台隔离。
-    "test/generated/recorded_2026_12_07_test.dart":
-        ("2027-01-22", "RV22-TLS-12 跟踪：uitest 跨平台基线重录课题"),
-}
+#
+# 2026-12-28：recorded_2026_12_07_test.dart 已按受控重录基线
+# （session 2026-12-28T19:10:44.814177，14 步，含滚动与
+# bass_shaping.enable 展开）经 ui_trace_collect / ui_case_gen 重生成
+# 并通过，移出隔离；当前无隔离项。
+QUARANTINED = {}
 
 
 def quarantine_overdue(today=None):

@@ -291,6 +291,69 @@ void main() {
         isTrue,
       );
     });
+
+    test('8ch engine levels remap to 4.0 FL/FR/BL/BR (not C/LFE)', () {
+      final out = VizChannelView.remapChannelLevels(
+        <double>[-1.0, -2.0, -3.0, -4.0, -5.0, -6.0, -7.0, -8.0],
+        8,
+        4,
+      );
+      expect(out.take(4).toList(), <double>[-1.0, -2.0, -7.0, -8.0]);
+      expect(out.skip(4).every((v) => v == kVizFloorDb), isTrue);
+    });
+
+    test('4ch engine levels scatter into 8ch BL/BR slots', () {
+      final out = VizChannelView.remapChannelLevels(
+        <double>[-1.0, -2.0, -7.0, -8.0],
+        4,
+        8,
+      );
+      expect(out.take(8).toList(), <double>[
+        -1.0,
+        -2.0,
+        kVizFloorDb,
+        kVizFloorDb,
+        kVizFloorDb,
+        kVizFloorDb,
+        -7.0,
+        -8.0,
+      ]);
+    });
+
+    test('6ch ↔ 4ch maps surround pair onto the other pair', () {
+      final to4 = VizChannelView.remapChannelLevels(
+        <double>[-1.0, -2.0, -3.0, -4.0, -5.0, -6.0],
+        6,
+        4,
+      );
+      expect(to4.take(4).toList(), <double>[-1.0, -2.0, -5.0, -6.0]);
+      final to6 = VizChannelView.remapChannelLevels(
+        <double>[-1.0, -2.0, -7.0, -8.0],
+        4,
+        6,
+      );
+      expect(to6.take(6).toList(), <double>[-1.0, -2.0, kVizFloorDb,
+        kVizFloorDb, -7.0, -8.0]);
+    });
+
+    test('VizHub publish aligns levels and view to display width', () {
+      final hub = VizHub();
+      addTearDown(hub.dispose);
+      final frame = VizWire.decode(<String, dynamic>{
+        'spectrum': List<double>.filled(kVizBands, 0.0),
+        'l': -30.0,
+        'r': -30.0,
+        'chCount': 8,
+        'chLevels': <double>[-1.0, -2.0, -3.0, -4.0, -5.0, -6.0, -7.0, -8.0],
+      })!;
+      hub.publish(frame, displayChannelCount: 4);
+      expect(hub.channelCount.value, 4);
+      expect(hub.channels.labels, <String>['FL', 'FR', 'BL', 'BR']);
+      expect(hub.channelLevels.value.take(4).toList(),
+          <double>[-1.0, -2.0, -7.0, -8.0]);
+      expect(hub.channels.levels.take(4).toList(),
+          <double>[-1.0, -2.0, -7.0, -8.0]);
+    });
   });
 }
 

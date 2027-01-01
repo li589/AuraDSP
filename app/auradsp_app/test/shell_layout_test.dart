@@ -512,4 +512,26 @@ void main() {
       );
     });
   });
+
+  testWidgets('沉浸可视化：外壳取消 SafeArea 四边内边距，铺满全屏', (tester) async {
+    final model = await _pumpAt(tester, 360);
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is SafeArea && !w.top && !w.bottom && !w.left && !w.right,
+      ),
+      findsNothing,
+      reason: '非沉浸档应保留系统栏安全区',
+    );
+    model.visiblePage.value = AppPage.visualizer;
+    model.visualizerImmersive.value = true;
+    await tester.pump();
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is SafeArea && !w.top && !w.bottom && !w.left && !w.right,
+      ),
+      findsOneWidget,
+      reason: '沉浸档可视化应覆盖状态栏/挖孔与手势区',
+    );
+  });
+
 }

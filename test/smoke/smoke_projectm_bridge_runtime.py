@@ -247,6 +247,13 @@ def main() -> int:
         f.write(MINIMAL_MILK)
     rc = dll.auradsp_projectm_load_preset(h, good.encode("utf-8"))
     check(rc == 0, "合法 .milk 加载返回 0（实得 %d）" % rc)
+    cn_dir = os.path.join(tmp, "首选预设")
+    os.makedirs(cn_dir, exist_ok=True)
+    cn_good = os.path.join(cn_dir, "minimal.milk")
+    with open(cn_good, "w", encoding="utf-8") as f:
+        f.write(MINIMAL_MILK)
+    rc = dll.auradsp_projectm_load_preset(h, cn_good.encode("utf-8"))
+    check(rc == 0, "中文目录 .milk 加载返回 0（实得 %d）" % rc)
     corrupt = os.path.join(tmp, "corrupt.milk")
     with open(corrupt, "wb") as f:
         f.write(b"\x89PNG not a preset \x00\x01\x02" * 16)

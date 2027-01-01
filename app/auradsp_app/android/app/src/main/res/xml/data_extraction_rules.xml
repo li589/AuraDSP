@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  AND-48（2026-12-29）：Android 12+ 备份/换机迁移白名单。
+
+  只备份用户数据根 filesDir/auradsp（配置、预设、会话、插件参数、资源库目录、
+  用户脚本、用户 MilkDrop 预设），并排除可再生的内置资源/插件缓存/内置预设；
+  cacheDir（含 SAF 导入的 imports/）由系统恒排除，不在此列。
+  sharedpref 只存独占模式的设备音量恢复状态，不跨设备迁移；它不在 include
+  白名单内，按白名单语义隐式排除（Android lint 禁止 exclude 未 include 的路径）。
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="file" path="auradsp" />
+        <exclude domain="file" path="auradsp/plugins" />
+        <exclude domain="file" path="auradsp/milkdrop_builtins" />
+        <exclude domain="file" path="auradsp_resources" />
+        <!-- sharedpref 不在 include 白名单内，按白名单语义隐式排除；Android lint
+             禁止 exclude 未 include 的路径，故不写 sharedpref exclude。 -->
+    </cloud-backup>
+    <device-transfer>
+        <include domain="file" path="auradsp" />
+        <exclude domain="file" path="auradsp/plugins" />
+        <exclude domain="file" path="auradsp/milkdrop_builtins" />
+        <exclude domain="file" path="auradsp_resources" />
+        <!-- sharedpref 不在 include 白名单内，按白名单语义隐式排除；Android lint
+             禁止 exclude 未 include 的路径，故不写 sharedpref exclude。 -->
+    </device-transfer>
+</data-extraction-rules>

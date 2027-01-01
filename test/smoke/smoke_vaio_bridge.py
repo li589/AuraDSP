@@ -74,6 +74,15 @@ def check(name, cond, detail=""):
     if not cond:
         fails.append(name)
 
+_bridge_src_path = os.path.join(
+    ROOT, "core", "desktop", "windows-drivers", "bridge", "vaio_bridge",
+    "VaioBridge.cpp")
+with open(_bridge_src_path, encoding="utf-8", errors="replace") as _f:
+    _bridge_src = _f.read()
+check("桥源码记录端点回落原因", "requested-endpoint-not-found" in _bridge_src)
+check("桥 status 输出 fallback 字段",
+      'fallbackReason' in _bridge_src and 'requestedEndpoint' in _bridge_src)
+
 
 def get_status():
     buf = ctypes.create_string_buffer(4096)
@@ -108,14 +117,21 @@ print(f"[SMOKE_VAIO] Driver found: {driver_found}, endpoints count: {len(det.get
 # 2. 状态查询测试（未运行态）
 st0 = get_status()
 check("未启动状态 running==false", st0.get("running") is False)
+check("status 含 fallback 字段", st0.get("fallback") is False)
+check("status 含 requestedEndpoint 字段", "requestedEndpoint" in st0)
+check("status 含 fallbackReason 字段", "fallbackReason" in st0)
 
 if not driver_found:
     print("[SMOKE_VAIO] AuraVaioDriver 未安装（非虚拟驱动环境），测试冷启动失败处理契约...")
-    rc_fail = b.vaio_start(b"", b"", b"")
+    rc_fail = b.vaio_start(b"", b"", b"NoSuchEndpointXYZ")
     check("未装驱动时 start 优雅返回负值", rc_fail < 0, f"rc={rc_fail}")
     st_fail = get_status()
     check("未装驱动 start 后 running 仍为 false", st_fail.get("running") is False)
     check("未装驱动 note 包含错误原因", len(st_fail.get("note", "")) > 0, st_fail.get("note", ""))
+    check("未装驱动仍记录 requestedEndpoint",
+          st_fail.get("requestedEndpoint") == "NoSuchEndpointXYZ",
+          str(st_fail.get("requestedEndpoint")))
+    check("未装驱动未发生端点回落", st_fail.get("fallback") is False)
     print("\n[SMOKE_VAIO] Host 冷启动与检测契约测试完成（无驱动分支全通）")
     if fails:
         print(f"FAILED: {fails}")
@@ -145,6 +161,9 @@ check("engineOk==true", st1.get("engineOk") is True)
 check("frames 累计增长", st1.get("frames", 0) > 0, f"frames={st1.get('frames')}")
 check("采样率有效", st1.get("sr", 0) > 0, f"sr={st1.get('sr')}")
 check("初始参数已生效", st1.get("paramsApplied", 0) >= 2, f"applied={st1.get('paramsApplied')}")
+check("正常启动 fallback==false", st1.get("fallback") is False)
+check("正常启动 requestedEndpoint 为空", st1.get("requestedEndpoint") == "")
+check("正常启动 fallbackReason 为空", st1.get("fallbackReason") == "")
 
 # 5. 实时参数下发与回读
 f_val = ctypes.c_float(10.5)  # tube.gain 上限 12.0（参数表），期望值须在范围内
@@ -237,6 +256,21 @@ check("停止后 running==false", st_end.get("running") is False)
 # 幂等停止验证
 rc_stop2 = b.vaio_stop()
 check("二次停止幂等 rc==0", rc_stop2 == 0, f"rc={rc_stop2}")
+
+# 10. 请求端点不存在 → 回落默认端点，状态字段可见
+rc_fb = b.vaio_start(eng_path.encode("utf-8"), b"", b"NoSuchEndpointXYZ")
+check("回落启动 rc==0", rc_fb == 0, f"rc={rc_fb}")
+if rc_fb == 0:
+    st_fb = get_status()
+    check("回落 fallback==true", st_fb.get("fallback") is True)
+    check("回落 requestedEndpoint 保留请求值",
+          st_fb.get("requestedEndpoint") == "NoSuchEndpointXYZ",
+          str(st_fb.get("requestedEndpoint")))
+    check("回落 fallbackReason 非空",
+          bool(st_fb.get("fallbackReason")), str(st_fb.get("fallbackReason")))
+    check("回落 outputEndpoint 非空",
+          bool(st_fb.get("outputEndpoint")), str(st_fb.get("outputEndpoint")))
+    b.vaio_stop()
 
 print("\n" + "="*50)
 if fails:

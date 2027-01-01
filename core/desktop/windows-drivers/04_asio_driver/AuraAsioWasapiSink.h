@@ -37,6 +37,9 @@ public:
 
     double GetTargetSampleRate() const { return m_targetSampleRate; }
     int GetTargetChannels() const { return m_targetChannels; }
+    // WIN-20（2026-12-28）：端点混音格式的 Windows dwChannelMask
+    // （规范化；0 = 未知/超宽，调用方按规范序回落）。
+    unsigned GetTargetChannelMask() const { return m_targetChannelMask; }
     uint64_t GetTotalFramesRendered() const { return m_totalFramesRendered; }
     // S3（ASIO 模式重构）：汇实际生效端点的身份与格式，供遥测发布。
     int GetValidBitsPerSample() const { return m_validBitsPerSample; }
@@ -58,6 +61,7 @@ private:
 
     double m_targetSampleRate = 48000.0;
     int m_targetChannels = 2;
+    unsigned m_targetChannelMask = 0;
     bool m_isFloat = true;
     int m_bitsPerSample = 32;      // 容器位深（wBitsPerSample）
     int m_validBitsPerSample = 32; // 有效位深（extensible 的 ValidBits；24-in-32 时为 24）

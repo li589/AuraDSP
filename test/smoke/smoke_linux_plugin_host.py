@@ -134,6 +134,14 @@ def source_invariants():
           "[sec] SharedRegion::open 映射前校验对象尺寸")
     check("S_ISDIR" in hc and "::stat(xdg" in hc,
           "[sec] socketBaseDir 校验 XDG 目录存在性（死目录回落 /tmp）")
+    check("O_CREAT | O_EXCL" in hm and "cred.pid == options.parentPid" in hm,
+          "[sec] PLG-34 宿主信号量 O_EXCL 且只接受父进程连接")
+    check("mkdtemp" in hc and "0700" in hc and "cred.pid != m_process" in hc,
+          "[sec] PLG-34 客户端私有 socket 目录与宿主 pid 校验")
+    check("m_ownsName" in sr and "shm_unlink" in sr,
+          "[sec] PLG-14 SharedRegion 仅创建者摘名")
+    check('dir + "/../"' not in hc,
+          "[sec] PLG-15 宿主 exe 定位不含 .. 父目录候选")
 
     profile = read(os.path.join(APP, "lib", "platform",
                                 "platform_profile.dart"))

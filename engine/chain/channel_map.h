@@ -19,93 +19,136 @@
 
 #include <cstring>
 
+#include "chain/channel_mask.h"
 #include "chain/speaker_layout.h"
 
 /* 折叠系数：标准 -3 dB（1/sqrt(2)）。 */
 constexpr float kChmapFoldK = 0.70710678f;
 
 /* 引擎声道 c 在 streamCh 宽的流中的位置（离散映射表）。
- * 仅 engCh==4 分叉：后置对（c>=2）在 8 宽流取 +4、6 宽流
- * 取 +2；其余宽对恒等。 */
+ * 按扬声器身份映射：4ch 的 BL/BR 在 6/8 宽流落到 SL/SR 或 BL/BR 槽；
+ * 奇宽 3/5/7 按 layout_for 的 3.0/5.0/6.1 序显式映射（不再顺序截断）。
+ * 无对应槽返回 -1（离散 gather/scatter 会丢弃/清零）。 */
 inline int chmap_stream_pos(int engCh, int streamCh, int c) {
-    if (engCh == 4 && c >= 2) {
-        if (streamCh == 8) return c + 4;
-        if (streamCh == 6) return c + 2;
+    if (engCh < 1 || engCh > 8 || streamCh < 1 || streamCh > 8 ||
+        c < 0 || c >= engCh) {
+        return -1;
     }
-    return c;
+    const int spk = chmap_engine_speaker_at(engCh, c);
+    if (spk == CHSPK_NONE) return -1;
+    const int pos = chmap_engine_pos_of_speaker(streamCh, spk);
+    if (pos >= 0) return pos;
+    /* SL/SR ↔ BL/BR 回退只在引擎布局不含另一对时成立：8 宽引擎
+     * 同时含两对，若仍回退，streamCh 缺一对（4/5/7 宽）时两对会
+     * 撞到同一 stream 槽——gather 重复灌入、scatter 后写覆盖先写。 */
+    if (spk == CHSPK_BL || spk == CHSPK_BR) {
+        if (chmap_engine_pos_of_speaker(engCh, CHSPK_SL) >= 0 ||
+            chmap_engine_pos_of_speaker(engCh, CHSPK_SR) >= 0) {
+            return -1;
+        }
+        return chmap_engine_pos_of_speaker(
+            streamCh, spk == CHSPK_BL ? CHSPK_SL : CHSPK_SR);
+    }
+    if (spk == CHSPK_SL || spk == CHSPK_SR) {
+        if (chmap_engine_pos_of_speaker(engCh, CHSPK_BL) >= 0 ||
+            chmap_engine_pos_of_speaker(engCh, CHSPK_BR) >= 0) {
+            return -1;
+        }
+        return chmap_engine_pos_of_speaker(
+            streamCh, spk == CHSPK_SL ? CHSPK_BL : CHSPK_BR);
+    }
+    return -1;
 }
 
-/* 矩阵下混一帧：srcCh 宽流帧 → dstCh 宽（dstCh < srcCh）。
- * 折叠口径（r46/r47 裁定）：除无处可去的 LFE 外不丢内容；
- * 被折入声道乘 kChmapFoldK、驻留声道保持 1.0；目标布局的
- * 驻留环绕为主——8→4 时 BL/BR 为主、SL/SR 折入（引擎 Quad
- * 序，r47 S2 修正主次）；8→6 时 SL/SR 为主、BL/BR 折入。
- * →2 用 layout_for 位置泛化（4/6/7/8 宽与逐项表等价），3/5
- * 宽按无 LFE 的 3.0/5.0 序（C 居 2、环绕居 3/4）折入。
- * 其余无表组合（奇宽→4/6 等）回落顺序截断。 */
+/* 矩阵下混一帧：srcCh 宽流帧 → dstCh 宽（任意宽度，含奇宽）。
+ * 按扬声器身份放置；目标没有的声道按角色折叠：
+ *   - LFE 无处可去时丢弃；
+ *   - C 折入 FL/FR（×k）；
+ *   - SL/SR 优先落 BL/BR（源同时有 BL/BR 时 ×k，否则原量），
+ *     否则折入 FL/FR（×k）；
+ *   - BL/BR 优先落 BC（×k），否则落 SL/SR（源同时有 SL/SR 时 ×k，
+ *     否则原量），否则折入 FL/FR（×k）；
+ *   - BC 落 BL/BR 或 SL/SR（各 ×k），否则折入 FL/FR（×k）。
+ * 8→4 仍保持 BL/BR 为主、SL/SR 折入；6→4 的 SL/SR 原量落 BL/BR；
+ * 8→6 的 BL/BR 折入 SL/SR；8→7 的 BL/BR 折入 BC；4→5/7 的 BL/BR
+ * 原量落 SL/SR；奇宽不再走顺序截断。 */
 inline void chmap_fold_frame(const float* in, int srcCh,
                              float* out, int dstCh) {
+    if (srcCh <= 0 || dstCh <= 0 || srcCh > 8 || dstCh > 8) return;
+    for (int c = 0; c < dstCh; ++c) out[c] = 0.0f;
     const float k = kChmapFoldK;
-    if (dstCh == 2 && srcCh > 2) {
-        float l = in[0];
-        float r = in[1];
-        if (srcCh == 3) {  // 3.0：FL FR C
-            const float c = in[2] * k;
-            l += c;
-            r += c;
-        } else if (srcCh == 5) {  // 5.0：FL FR C SL SR
-            const float c = in[2] * k;
-            l += c + in[3] * k;
-            r += c + in[4] * k;
-        } else {
-            const SpeakerLayout ly = layout_for(srcCh);
-            if (ly.c >= 0) {
-                const float c = in[ly.c] * k;
-                l += c;
-                r += c;
-            }
-            if (ly.sl >= 0) l += in[ly.sl] * k;
-            if (ly.sr >= 0) r += in[ly.sr] * k;
-            if (ly.bl >= 0) l += in[ly.bl] * k;
-            if (ly.br >= 0) r += in[ly.br] * k;
-            if (ly.bc >= 0) {
-                l += in[ly.bc] * k;
-                r += in[ly.bc] * k;
-            }
+    const bool srcHasSL = chmap_engine_pos_of_speaker(srcCh, CHSPK_SL) >= 0;
+    const bool srcHasBL = chmap_engine_pos_of_speaker(srcCh, CHSPK_BL) >= 0;
+    const int dstFL = chmap_engine_pos_of_speaker(dstCh, CHSPK_FL);
+    const int dstFR = chmap_engine_pos_of_speaker(dstCh, CHSPK_FR);
+    const int dstSL = chmap_engine_pos_of_speaker(dstCh, CHSPK_SL);
+    const int dstSR = chmap_engine_pos_of_speaker(dstCh, CHSPK_SR);
+    const int dstBL = chmap_engine_pos_of_speaker(dstCh, CHSPK_BL);
+    const int dstBR = chmap_engine_pos_of_speaker(dstCh, CHSPK_BR);
+    const int dstBC = chmap_engine_pos_of_speaker(dstCh, CHSPK_BC);
+    for (int c = 0; c < srcCh; ++c) {
+        const int spk = chmap_engine_speaker_at(srcCh, c);
+        if (spk == CHSPK_NONE) continue;
+        const float v = in[c];
+        const int pos = chmap_engine_pos_of_speaker(dstCh, spk);
+        if (pos >= 0) {
+            out[pos] += v;
+            continue;
         }
-        out[0] = l;
-        out[1] = r;
-        return;
+        switch (spk) {
+            case CHSPK_LFE:
+                break;
+            case CHSPK_C:
+                if (dstFL >= 0) out[dstFL] += v * k;
+                if (dstFR >= 0) out[dstFR] += v * k;
+                break;
+            case CHSPK_SL:
+            case CHSPK_SR:
+                if (dstBL >= 0 && dstBR >= 0) {
+                    const float f = srcHasBL ? k : 1.0f;
+                    out[spk == CHSPK_SL ? dstBL : dstBR] += v * f;
+                } else if (spk == CHSPK_SL) {
+                    if (dstFL >= 0) out[dstFL] += v * k;
+                } else {
+                    if (dstFR >= 0) out[dstFR] += v * k;
+                }
+                break;
+            case CHSPK_BL:
+            case CHSPK_BR:
+                if (dstSL >= 0 && dstSR >= 0) {
+                    if (srcHasSL) {
+                        if (dstBC >= 0) {
+                            out[dstBC] += v * k;
+                        } else {
+                            out[spk == CHSPK_BL ? dstSL : dstSR] += v * k;
+                        }
+                    } else {
+                        out[spk == CHSPK_BL ? dstSL : dstSR] += v;
+                    }
+                } else if (dstBC >= 0) {
+                    out[dstBC] += v * k;
+                } else if (spk == CHSPK_BL) {
+                    if (dstFL >= 0) out[dstFL] += v * k;
+                } else {
+                    if (dstFR >= 0) out[dstFR] += v * k;
+                }
+                break;
+            case CHSPK_BC:
+                if (dstBL >= 0 && dstBR >= 0) {
+                    out[dstBL] += v * k;
+                    out[dstBR] += v * k;
+                } else if (dstSL >= 0 && dstSR >= 0) {
+                    out[dstSL] += v * k;
+                    out[dstSR] += v * k;
+                } else {
+                    if (dstFL >= 0) out[dstFL] += v * k;
+                    if (dstFR >= 0) out[dstFR] += v * k;
+                }
+                break;
+            default:
+                break;
+        }
     }
-    if (srcCh == 8 && dstCh == 6) {
-        out[0] = in[0];
-        out[1] = in[1];
-        out[2] = in[2];
-        out[3] = in[3];
-        out[4] = in[4] + in[6] * k;
-        out[5] = in[5] + in[7] * k;
-        return;
-    }
-    if (srcCh == 8 && dstCh == 4) {
-        const float c = in[2] * k;
-        out[0] = in[0] + c;
-        out[1] = in[1] + c;
-        out[2] = in[6] + in[4] * k;  // BL 为主、SL 折入
-        out[3] = in[7] + in[5] * k;  // BR 为主、SR 折入
-        return;
-    }
-    if (srcCh == 6 && dstCh == 4) {
-        const float c = in[2] * k;
-        out[0] = in[0] + c;
-        out[1] = in[1] + c;
-        out[2] = in[4];  // SL 落 BL 位（原量）
-        out[3] = in[5];  // SR 落 BR 位（原量）
-        return;
-    }
-    // 无表组合：顺序截断（同宽时即直通拷贝）。
-    const int n = dstCh < srcCh ? dstCh : srcCh;
-    for (int c = 0; c < n; ++c) out[c] = in[c];
-    for (int c = n; c < dstCh; ++c) out[c] = 0.0f;
 }
 
 /* 矩阵下混（交织多帧）：逐帧 chmap_fold_frame。 */
@@ -125,7 +168,7 @@ inline void chmap_gather_discrete(const float* src, int streamCh,
         for (int c = 0; c < engCh; ++c) {
             const int pos = chmap_stream_pos(engCh, streamCh, c);
             dst[(size_t)f * engCh + c] =
-                (pos < streamCh) ? src[(size_t)f * streamCh + pos] : 0.0f;
+                (pos >= 0 && pos < streamCh) ? src[(size_t)f * streamCh + pos] : 0.0f;
         }
     }
 }
@@ -139,9 +182,84 @@ inline void chmap_scatter_discrete(const float* src, int engCh,
     for (int f = 0; f < frames; ++f) {
         for (int c = 0; c < engCh; ++c) {
             const int pos = chmap_stream_pos(engCh, streamCh, c);
-            if (pos < streamCh) {
+            if (pos >= 0 && pos < streamCh) {
                 dst[(size_t)f * streamCh + pos] = src[(size_t)f * engCh + c];
             }
         }
+    }
+}
+
+/* 规范引擎序 → 端点 Windows 掩码序（含任意宽度散射/折叠）。
+ * dstMask 非法/未知时回落立体声：先折到 FL/FR，再写端点前两位，其余清零。 */
+inline void chmap_mask_remap_frame(const float* in, int srcCh,
+                                   float* out, int dstCh,
+                                   unsigned dstMask) {
+    if (dstCh <= 0 || dstCh > 8) return;
+    int map[8];
+    const unsigned norm = chmap_mask_normalize(dstCh, dstMask);
+    if (norm == 0 || !chmap_mask_win_to_eng(dstCh, norm, map)) {
+        if (dstCh == 1) {
+            if (srcCh == 1) {
+                out[0] = in[0];
+            } else {
+                float lr[2] = {0.0f, 0.0f};
+                chmap_fold_frame(in, srcCh, lr, 2);
+                out[0] = 0.5f * (lr[0] + lr[1]);
+            }
+            return;
+        }
+        float lr[2] = {0.0f, 0.0f};
+        if (srcCh == 1) {
+            lr[0] = lr[1] = in[0];
+        } else if (srcCh == 2) {
+            lr[0] = in[0];
+            lr[1] = in[1];
+        } else {
+            chmap_fold_frame(in, srcCh, lr, 2);
+        }
+        out[0] = lr[0];
+        out[1] = lr[1];
+        for (int c = 2; c < dstCh; ++c) out[c] = 0.0f;
+        return;
+    }
+    if (srcCh == dstCh) {
+        for (int i = 0; i < dstCh; ++i) out[i] = in[map[i]];
+        return;
+    }
+    float canon[8] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    chmap_fold_frame(in, srcCh, canon, dstCh);
+    for (int i = 0; i < dstCh; ++i) out[i] = canon[map[i]];
+}
+
+inline void chmap_mask_remap(const float* src, int srcCh,
+                             float* dst, int dstCh,
+                             unsigned dstMask, int frames) {
+    for (int f = 0; f < frames; ++f) {
+        chmap_mask_remap_frame(src + (size_t)f * srcCh, srcCh,
+                               dst + (size_t)f * dstCh, dstCh, dstMask);
+    }
+}
+
+/* 原地把 Windows 掩码序缓冲转成引擎规范序（VAIO 环输入用）。
+ * mask 非法/未知时保持原样（调用方按旧行为处理）。 */
+inline void chmap_mask_permute_to_engine(float* buf, int ch,
+                                         unsigned mask, int frames) {
+    if (ch <= 0 || ch > 8) return;
+    int map[8];
+    const unsigned norm = chmap_mask_normalize(ch, mask);
+    if (norm == 0 || !chmap_mask_win_to_eng(ch, norm, map)) return;
+    bool identity = true;
+    for (int i = 0; i < ch; ++i) {
+        if (map[i] != i) {
+            identity = false;
+            break;
+        }
+    }
+    if (identity) return;
+    for (int f = 0; f < frames; ++f) {
+        float* p = buf + (size_t)f * ch;
+        float tmp[8];
+        for (int i = 0; i < ch; ++i) tmp[i] = p[i];
+        for (int i = 0; i < ch; ++i) p[map[i]] = tmp[i];
     }
 }

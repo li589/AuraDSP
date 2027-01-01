@@ -2849,6 +2849,17 @@ int CmdInstall(const std::wstring& substr, std::wstring mode, bool force,
     // 整段静默跳过、RegSetValueExW 返回值全弃，末尾仍报
     // ok:true——ACL 异常/DLL 缺失时全链假成功。
     bool fxOk = true;
+    // WIN-33（2026-12-28）：Association 维持写空 GUID（Windows 无 FX
+    // 标记）；原值非空且非空 GUID 时记录覆盖标记，安装结果/日志可见。
+    bool associationOverwritten = false;
+    {
+        const auto curAssoc = RegRead(HKEY_LOCAL_MACHINE, fxSub, slotKeys[0]);
+        if (curAssoc &&
+            (curAssoc->type == REG_SZ || curAssoc->type == REG_EXPAND_SZ) &&
+            apoplan::AssociationOverwritten(curAssoc->sz)) {
+            associationOverwritten = true;
+        }
+    }
     // 打开走所有权接管退路（第九轮）：ACL 拒写时旧实现整段
     // 跳过式失败的面已收窄为 fx_write_failed，但不做接管重试
     // 会让可修的端点恒装不上（doctor 探针同路径已证可修）。
@@ -2924,17 +2935,15 @@ int CmdInstall(const std::wstring& substr, std::wstring mode, bool force,
         }
         for (const int idx : plan.multiIdx) {
             const std::wstring& slot = slotKeys[idx];
-            std::vector<std::wstring> list;
             const auto existing =
                 RegRead(HKEY_LOCAL_MACHINE, fxSub, slot);
+            std::vector<std::wstring> list;
             if (existing && existing->type == REG_MULTI_SZ) {
-                list = existing->multi;
+                list = apoplan::SeedGuidList(true, L"", existing->multi);
+            } else if (existing && existing->type == REG_SZ) {
+                list = apoplan::SeedGuidList(false, existing->sz, {});
             }
-            bool present = false;
-            for (const auto& x : list) {
-                if (x == kOurClsid) present = true;
-            }
-            if (!present) list.emplace_back(kOurClsid);
+            list = apoplan::AppendGuidIfMissing(std::move(list), kOurClsid);
             std::vector<wchar_t> buf;
             for (const auto& str : list) {
                 buf.insert(buf.end(), str.begin(), str.end());
@@ -2954,30 +2963,22 @@ int CmdInstall(const std::wstring& substr, std::wstring mode, bool force,
                 const std::wstring pmKey =
                     std::wstring(kProcModes) + L"," + std::to_wstring(pos);
                 const auto cur = RegRead(HKEY_LOCAL_MACHINE, fxSub, pmKey);
+                std::vector<std::wstring> modes;
                 bool needSet = !cur.has_value();
-                if (cur && cur->type == REG_MULTI_SZ) {
-                    needSet = std::find(cur->multi.begin(), cur->multi.end(),
-                                        std::wstring(kDefaultMode)) ==
-                              cur->multi.end();
-                } else if (cur && cur->type == REG_SZ) {
-                    needSet = cur->sz.find(kDefaultMode) == std::wstring::npos;
-                } else if (cur) {
-                    needSet = true;
+                if (cur) {
+                    if (cur->type == REG_MULTI_SZ) {
+                        modes = cur->multi;
+                        needSet = !apoplan::ListHas(modes, kDefaultMode);
+                    } else if (cur->type == REG_SZ) {
+                        modes = apoplan::SeedGuidList(false, cur->sz, {});
+                        needSet = true;
+                    } else {
+                        needSet = true;
+                    }
                 }
                 if (needSet) {
-                    const std::vector<std::wstring> modes = {kDefaultMode};
-                    std::vector<wchar_t> buf;
-                    for (const auto& s : modes) {
-                        buf.insert(buf.end(), s.begin(), s.end());
-                        buf.push_back(L'\0');
-                    }
-                    buf.push_back(L'\0');
-                    if (RegSetValueExW(
-                            k, pmKey.c_str(), 0, REG_MULTI_SZ,
-                            reinterpret_cast<const BYTE*>(buf.data()),
-                            static_cast<DWORD>(buf.size() *
-                                               sizeof(wchar_t))) !=
-                        ERROR_SUCCESS) {
+                    modes = apoplan::MergeProcessingModes(modes, kDefaultMode);
+                    if (!SetRegValueRaw(k, pmKey, RegMulti(modes))) {
                         fxOk = false;
                     }
                 }
@@ -3019,6 +3020,17 @@ int CmdInstall(const std::wstring& substr, std::wstring mode, bool force,
             if (v && v->type == REG_MULTI_SZ &&
                 apoplan::ListHas(v->multi, kOurClsid)) {
                 fxOk = false;
+            }
+        }
+        if (!win7) {
+            for (const int pos : plan.procModePos) {
+                const std::wstring pmKey =
+                    std::wstring(kProcModes) + L"," + std::to_wstring(pos);
+                const auto v = RegRead(HKEY_LOCAL_MACHINE, fxSub, pmKey);
+                if (!v || v->type != REG_MULTI_SZ ||
+                    !apoplan::ListHas(v->multi, kDefaultMode)) {
+                    fxOk = false;
+                }
             }
         }
     }
@@ -3077,6 +3089,7 @@ int CmdInstall(const std::wstring& substr, std::wstring mode, bool force,
             {"backup", std::move(meta)},
             {"audio_restarted", Json::Bool(restarted)},
             {"acl_granted", Json::Bool(aclOk)},
+            {"associationOverwritten", Json::Bool(associationOverwritten)},
         }));
     } else {
         OutLine("成功将 AuraAPO 挂载到 '" + WideToUtf8(name) + "' (" +
@@ -3091,6 +3104,9 @@ int CmdInstall(const std::wstring& substr, std::wstring mode, bool force,
                            ? ", 位置限定: post"
                            : "") +
                 ", 音频服务重启: " + (restarted ? "成功" : "重试中"));
+        if (associationOverwritten) {
+            OutLine("Association 原值非空，已覆写为空 GUID（associationOverwritten）");
+        }
     }
     return 0;
 }

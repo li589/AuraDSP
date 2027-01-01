@@ -1,10 +1,15 @@
 import 'dart:io';
 
+import 'package:auradsp_app/features/liveprog/eel_editor_support.dart';
 import 'package:auradsp_app/core/config.dart';
 import 'package:auradsp_app/core/selection/resource_library.dart';
 import 'package:auradsp_app/features/liveprog/liveprog_library.dart';
+import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 import 'package:auradsp_app/platform/platform_profile.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '_source_guard.dart';
 
 void main() {
   late Directory tmp;
@@ -15,6 +20,18 @@ void main() {
   tearDown(() {
     ConfigManager.baseDirOverride = null;
     tmp.deleteSync(recursive: true);
+  });
+
+  test('test/data/large_eel_test.eel 大脚本夹具低于 1MB 且 lint 无阻断项', () {
+    final f = File('${repoRoot().path}/test/data/large_eel_test.eel');
+    expect(f.existsSync(), isTrue);
+    final bytes = f.lengthSync();
+    expect(bytes, greaterThan(256 * 1024));
+    expect(bytes, lessThan(LiveprogLibrary.maxScriptBytes));
+    final src = f.readAsStringSync();
+    final en = lookupAppLocalizations(const Locale('en'));
+    final blocking = EelLinter.lint(en, src).where((i) => i.blocking);
+    expect(blocking.toList(), isEmpty);
   });
 
   test('APP2-66 save 目标目录不存在不静默回退', () {

@@ -201,31 +201,45 @@ constexpr float kBandEdges[AURADSP_VIZ_BANDS + 1] = {
     630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, //
     5950, 7070, 8400, 10000, 11900, 14100, 16800, 20000};
 
-/* 频带 → FFT bin 区间 [lo, hi)（第四十二轮 S6 定案，两处显示面
- * 共用：engine_viz 的 compute_bands 与 engine_convolver 的 IR 谱）。
- * 归属按 bin 中心频率落入带边区间计：lo = ceil(E_lo/bin_hz)、
- * hi = ceil(E_hi/bin_hz)。旧实现对带边截断取整，低频段每带实
- * 际抓到的是其下界以下的 bin——纯音峰系统性记到高一带（实测
- * 60Hz 应 band4 却落 band5、120Hz 应 band7 却落 band8）。
- * 窄于一 bin 且无 bin 中心落入的带（band1 25–31Hz@4096）借中
- * 心最接近带几何中心的 bin 单独成带，避免结构性丢弃。
- * 返回 false = 整带在 nmag 之外（调用方记 0）。 */
-inline bool BandBinRange(float eLo, float eHi, float binHz, int nmag,
-                         int* outLo, int* outHi) {
+/* 频带峰值幅度（两处显示面共用：engine_viz 的 compute_bands 与
+ * engine_convolver 的 IR 谱）。
+ *
+ * 带内有 FFT bin 中心时按 bin 中心落入带边区间取带内最大幅度：
+ * lo = ceil(E_lo/bin_hz)、hi = ceil(E_hi/bin_hz)。旧实现对带边截断取整，
+ * 低频段每带实际抓到的是其下界以下的 bin——纯音峰系统性记到高一带
+ * （实测 60Hz 应 band4 却落 band5、120Hz 应 band7 却落 band8）。
+ *
+ * 带窄于一 bin 且无 bin 中心落入时（如 48k/4096 的 band1 25–31Hz），
+ * 旧实现借最近 bin 导致相邻带复用同一个 bin、两根柱恒等高（W-08 反馈）。
+ * 现在按带几何中心频率在相邻 bin 间线性插值，既保留能量又让窄带彼此
+ * 独立。outBins 返回带内实际 bin 数（0 = 插值），供峰值偏置校正使用；
+ * 返回 -1 表示整带在 nmag 之外（调用方记 0）。 */
+inline float BandPeakMagnitude(const float* mag, float eLo, float eHi,
+                               float binHz, int nmag, int* outBins) {
     int lo = (int)ceilf(eLo / binHz);
     int hi = (int)ceilf(eHi / binHz);
-    if (hi <= lo) {
-        const float ctr = sqrtf(eLo * eHi);
-        int nb = (int)(ctr / binHz + 0.5f);
-        if (nb < 0) nb = 0;
-        lo = nb;
-        hi = nb + 1;
+    if (hi > lo) {
+        if (lo < 0) lo = 0;
+        if (lo >= nmag) {
+            if (outBins) *outBins = 0;
+            return -1.0f;
+        }
+        if (hi > nmag) hi = nmag;
+        if (outBins) *outBins = hi - lo;
+        float m = 0.0f;
+        for (int i = lo; i < hi; ++i) {
+            if (mag[i] > m) m = mag[i];
+        }
+        return m;
     }
-    if (lo >= nmag) return false;
-    if (hi > nmag) hi = nmag;
-    *outLo = lo;
-    *outHi = hi;
-    return true;
+    if (outBins) *outBins = 0;
+    const float ctr = sqrtf(eLo * eHi);
+    const float pos = ctr / binHz;
+    const int i0 = (int)floorf(pos);
+    if (i0 < 0 || i0 >= nmag) return -1.0f;
+    const int i1 = i0 + 1 < nmag ? i0 + 1 : i0;
+    const float t = pos - (float)i0;
+    return mag[i0] * (1.0f - t) + mag[i1] * t;
 }
 
 

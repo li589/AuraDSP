@@ -72,6 +72,11 @@ class SetupArgs {
   bool get hasPayload =>
       setupExe != null && payloadOff != null && payloadLen != null;
 
+  /// 静默口径（INS-51）：仅显式 /silent、--silent、/S 按退出码契约
+  /// 无交互结束；--auto-start / --auto-uninstall 是提权续跑标志，
+  /// 交互提权后仍须显示完成页与错误页。
+  bool get silentLike => silent;
+
   /// 提权向导不得继承交互用户可写的 session 或状态文件路径。路径相等
   /// 只是第一关；根与 session 还必须在最终句柄上具有精确的 SYSTEM/
   /// Administrators owner/DACL、无 reparse，并与声明路径一致。

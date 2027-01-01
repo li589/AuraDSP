@@ -47,9 +47,13 @@ void main() {
     // 一级选项卡
     expect(find.text('Rootless'), findsOneWidget);
     expect(find.text('Root'), findsOneWidget);
-    // 二级：Rootless 分组两个磁贴
+    // 二级：Rootless 分组四个磁贴
     expect(find.text('普通独占'), findsOneWidget);
+    expect(find.text('附加'), findsOneWidget);
     expect(find.text('Shizuku'), findsOneWidget);
+    expect(find.text('系统全局'), findsOneWidget);
+    expect(find.text('利用通知或闹铃通道独占输出'), findsOneWidget);
+    expect(find.text('抓全部应用并逐会话静音原声（免 Shizuku）'), findsOneWidget);
     // 不出现 Windows 专有 ID
     expect(find.textContaining('WASAPI'), findsNothing);
     expect(find.textContaining('ASIO'), findsNothing);
@@ -304,6 +308,11 @@ void main() {
     testWidgets('声道：数量与模式两档均禁用 + 两行说明（宽度/HAL）', (tester) async {
       final model = AppModel(testing: true);
       addTearDown(model.dispose);
+      // 新默认（Windows 管线范式）下 displayChannelCount 走管线自动档；
+      // 本用例模拟 Android 钉死态，显式置平台范式（与 Android 运行一致）。
+      model.audioMode = 'rootless';
+      model.config.audioMode = 'rootless';
+      model.config.modeCategory = AudioModes.categoryPlatform;
       model.info = EngineInfo(1, 'test', 48000, 0, 256);
 
       await tester.pumpWidget(
@@ -492,6 +501,61 @@ void main() {
       expect(find.textContaining('已旁通'), findsNothing);
       // replayFailed = 0 → 不出现回放提示行。
       expect(find.textContaining('未回放成功'), findsNothing);
+    });
+
+    testWidgets('采样率卡：degraded(replay_failed) 不说已旁通，显示未恢复提示',
+        (tester) async {
+      final model = rootModel();
+      model.applyRootSessionStateForTesting(const AndroidSessionState(
+        state: AndroidSessionState.stateDegraded,
+        reason: AndroidSessionState.reasonReplayFailed,
+        rate: 96000,
+        channels: 2,
+        mode: 0,
+        pinnedGeneration: 10,
+        clampedParamCount: 0,
+        replayFailed: 3,
+      ));
+
+      await tester.pumpWidget(
+        _wrap(
+          model,
+          Builder(builder: (context) =>
+              buildSampleRateCardForTest(context, model, pinned: true)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('部分参数未恢复'), findsOneWidget);
+      expect(find.textContaining('96000 Hz'), findsOneWidget);
+      expect(find.textContaining('已旁通'), findsNothing);
+      expect(find.textContaining('3 项参数未回放成功'), findsOneWidget);
+    });
+
+    testWidgets('声道卡：degraded(replay_failed) 不显示声道原因行',
+        (tester) async {
+      final model = rootModel();
+      model.applyRootSessionStateForTesting(const AndroidSessionState(
+        state: AndroidSessionState.stateDegraded,
+        reason: AndroidSessionState.reasonReplayFailed,
+        rate: 48000,
+        channels: 2,
+        mode: 0,
+        pinnedGeneration: 11,
+        clampedParamCount: 0,
+        replayFailed: 1,
+      ));
+
+      await tester.pumpWidget(
+        _wrap(
+          model,
+          Builder(builder: (context) =>
+              buildChannelCardForTest(context, model, pinned: true)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('声道数没生效'), findsNothing);
     });
 
     testWidgets('声道卡：degraded 时宽度说明附原因；processing 时不多一行',

@@ -1,51 +1,54 @@
 {
   "scenario": "recorded_2026_12_07",
-  "session": "2026-12-07T22:30:01.659468",
-  "collectedAt": "2026-12-07T14:45:23+00:00",
+  "session": "2026-12-28T19:10:44.814177",
+  "collectedAt": "2026-12-28T11:11:37+00:00",
   "env": {
-    "session": "2026-12-07T22:30:01.659468",
+    "session": "2026-12-28T19:10:44.814177",
     "dpr": 1.5,
     "logicalSize": {
-      "w": 1361.3,
-      "h": 862.7
+      "w": 1361.0,
+      "h": 863.0
     },
     "viewport": {
-      "w": 1361.3,
-      "h": 862.7
+      "w": 1361.0,
+      "h": 863.0
     },
     "physicalSize": {
       "w": 2042,
-      "h": 1294
+      "h": 1295
     },
     "screen": {
-      "w": 2560,
-      "h": 1440
+      "w": 2400,
+      "h": 1800
     },
     "locale": "zh",
-    "themeId": "aurora",
-    "buildType": "release",
-    "os": "Windows 10 Pro for Workstations 10.0 (Build 26300)"
+    "themeId": "auraDark",
+    "buildType": "debug",
+    "os": "Windows 11 专业工作站版 10.0 (Build 26300)"
   },
   "stats": {
     "skipped_no_id": 0,
     "skipped_no_geo": 0,
     "skipped_bad_rect": 0,
     "merged_repeats": 9,
-    "merged_drags": 197,
-    "has_header": true
+    "merged_drags": 23,
+    "has_header": true,
+    "scrolls": 3
   },
   "steps": [
     {
       "kind": "tap",
-      "id": "gate.enable",
-      "widget": "switch",
+      "id": "param.gate.enable",
+      "widget": "auraSwitch",
       "section": "gate",
+      "param": "gate.enable",
       "rel": {
-        "x": 0.9316,
-        "y": 0.5049,
+        "x": 0.9317,
+        "y": 0.6971,
         "w": 0.0294,
-        "h": 0.0464
+        "h": 0.0463
       },
+      "wpx": 40.0,
       "valueFrom": false,
       "anchor": {
         "x": 0.5,
@@ -53,123 +56,64 @@
       },
       "dpr": 1.5,
       "screen": {
-        "w": 2560,
-        "h": 1440
+        "w": 2400,
+        "h": 1800
       },
-      "lastValue": false,
+      "lastValue": true,
       "repeat": 4
     },
     {
       "kind": "drag",
-      "id": "gate.threshold",
+      "id": "param.gate.threshold",
       "widget": "slider",
       "section": "gate",
       "label": "阈值",
+      "param": "gate.threshold",
       "rel": {
-        "x": 0.1427,
-        "y": 0.5698,
-        "w": 0.7272,
-        "h": 0.0417
+        "x": 0.3012,
+        "y": 0.7643,
+        "w": 0.5305,
+        "h": 0.051
       },
-      "valueFrom": -59.79395604395604,
+      "wpx": 722.0,
+      "valueFrom": -57.0,
       "anchor": {
         "x": 0.5,
         "y": 0.5
       },
       "dpr": 1.5,
       "screen": {
-        "w": 2560,
-        "h": 1440
+        "w": 2400,
+        "h": 1800
       },
-      "lastValue": -30.39835164835162,
-      "dragSamples": 88,
-      "valueTo": -30.39835164835162
+      "lastValue": -30.5,
+      "dragSamples": 12,
+      "valueTo": -30.5
     },
     {
-      "kind": "drag",
-      "id": "shelf.freq",
-      "widget": "slider",
-      "section": "shelf",
-      "label": "增益分频",
-      "rel": {
-        "x": 0.1427,
-        "y": 0.5526,
-        "w": 0.7625,
-        "h": 0.0417
+      "kind": "scroll",
+      "id": "page.scroll.effects",
+      "offset": 320.6,
+      "maxExtent": 320.6,
+      "axis": "vertical",
+      "viewport": {
+        "w": 1361.0,
+        "h": 863.0
       },
-      "valueFrom": 98.06701030927837,
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "dpr": 1.5,
-      "screen": {
-        "w": 2560,
-        "h": 1440
-      },
-      "lastValue": 213.42783505154628,
-      "dragSamples": 48,
-      "valueTo": 213.42783505154628
+      "dpr": 1.5
     },
     {
       "kind": "tap",
-      "id": "filter.enable",
-      "widget": "switch",
-      "section": "filter",
+      "id": "bass_shaping.enable",
+      "widget": "auraSwitch",
+      "section": "bass_shaping",
       "rel": {
-        "x": 0.8758,
-        "y": 0.3486,
+        "x": 0.9361,
+        "y": 0.8667,
         "w": 0.0294,
-        "h": 0.0464
+        "h": 0.0463
       },
-      "valueFrom": false,
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "dpr": 1.5,
-      "screen": {
-        "w": 2560,
-        "h": 1440
-      },
-      "lastValue": false,
-      "repeat": 4
-    },
-    {
-      "kind": "tap",
-      "id": "comp.enable",
-      "widget": "switch",
-      "section": "comp",
-      "rel": {
-        "x": 0.8758,
-        "y": 0.2202,
-        "w": 0.0294,
-        "h": 0.0464
-      },
-      "valueFrom": false,
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "dpr": 1.5,
-      "screen": {
-        "w": 2560,
-        "h": 1440
-      },
-      "lastValue": false,
-      "repeat": 2
-    },
-    {
-      "kind": "tap",
-      "id": "stereo.enable",
-      "widget": "switch",
-      "section": "stereo",
-      "rel": {
-        "x": 0.8802,
-        "y": 0.2133,
-        "w": 0.0294,
-        "h": 0.0464
-      },
+      "wpx": 40.0,
       "valueFrom": true,
       "anchor": {
         "x": 0.5,
@@ -177,48 +121,181 @@
       },
       "dpr": 1.5,
       "screen": {
-        "w": 2560,
-        "h": 1440
+        "w": 2400,
+        "h": 1800
+      },
+      "lastValue": true
+    },
+    {
+      "kind": "scroll",
+      "id": "page.scroll.effects",
+      "offset": 737.6,
+      "maxExtent": 737.6,
+      "axis": "vertical",
+      "viewport": {
+        "w": 1361.0,
+        "h": 863.0
+      },
+      "dpr": 1.5
+    },
+    {
+      "kind": "drag",
+      "id": "param.shelf.freq",
+      "widget": "slider",
+      "section": "shelf",
+      "label": "增益分频",
+      "param": "shelf.freq",
+      "rel": {
+        "x": 0.3012,
+        "y": 0.5133,
+        "w": 0.5838,
+        "h": 0.051
+      },
+      "wpx": 794.5,
+      "valueFrom": 107.0,
+      "anchor": {
+        "x": 0.5001,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2400,
+        "h": 1800
+      },
+      "lastValue": 213.0,
+      "dragSamples": 12,
+      "valueTo": 213.0
+    },
+    {
+      "kind": "scroll",
+      "id": "page.scroll.effects",
+      "offset": 0.0,
+      "maxExtent": 737.6,
+      "axis": "vertical",
+      "viewport": {
+        "w": 1361.0,
+        "h": 863.0
+      },
+      "dpr": 1.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.filter.enable",
+      "widget": "auraSwitch",
+      "section": "filter",
+      "param": "filter.enable",
+      "rel": {
+        "x": 0.9361,
+        "y": 0.5001,
+        "w": 0.0294,
+        "h": 0.0463
+      },
+      "wpx": 40.0,
+      "valueFrom": true,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2400,
+        "h": 1800
+      },
+      "lastValue": false,
+      "repeat": 4
+    },
+    {
+      "kind": "tap",
+      "id": "param.comp.enable",
+      "widget": "auraSwitch",
+      "section": "comp",
+      "param": "comp.enable",
+      "rel": {
+        "x": 0.9361,
+        "y": 0.2132,
+        "w": 0.0294,
+        "h": 0.0463
+      },
+      "wpx": 40.0,
+      "valueFrom": true,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2400,
+        "h": 1800
+      },
+      "lastValue": false,
+      "repeat": 2
+    },
+    {
+      "kind": "tap",
+      "id": "param.stereo.enable",
+      "widget": "auraSwitch",
+      "section": "stereo",
+      "param": "stereo.enable",
+      "rel": {
+        "x": 0.9361,
+        "y": 0.2132,
+        "w": 0.0294,
+        "h": 0.0463
+      },
+      "wpx": 40.0,
+      "valueFrom": true,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2400,
+        "h": 1800
       },
       "lastValue": true
     },
     {
       "kind": "drag",
-      "id": "stereo.mix",
+      "id": "param.stereo.mix",
       "widget": "slider",
       "section": "stereo",
       "label": "立体声扩展",
+      "param": "stereo.mix",
       "rel": {
-        "x": 0.1427,
-        "y": 0.2852,
-        "w": 0.7625,
-        "h": 0.0417
+        "x": 0.3012,
+        "y": 0.2874,
+        "w": 0.5937,
+        "h": 0.051
       },
-      "valueFrom": 0.5066580756013747,
+      "wpx": 808.0,
+      "valueFrom": 0.51,
       "anchor": {
         "x": 0.5,
         "y": 0.5
       },
       "dpr": 1.5,
       "screen": {
-        "w": 2560,
-        "h": 1440
+        "w": 2400,
+        "h": 1800
       },
-      "lastValue": 0.5212628865979381,
-      "dragSamples": 64,
-      "valueTo": 0.5212628865979381
+      "lastValue": 0.52,
+      "dragSamples": 2,
+      "valueTo": 0.52
     },
     {
       "kind": "tap",
-      "id": "stereo.enable",
-      "widget": "switch",
+      "id": "param.stereo.enable",
+      "widget": "auraSwitch",
       "section": "stereo",
+      "param": "stereo.enable",
       "rel": {
-        "x": 0.8758,
+        "x": 0.9317,
         "y": 0.2202,
         "w": 0.0294,
-        "h": 0.0464
+        "h": 0.0463
       },
+      "wpx": 40.0,
       "valueFrom": false,
       "anchor": {
         "x": 0.5,
@@ -226,22 +303,24 @@
       },
       "dpr": 1.5,
       "screen": {
-        "w": 2560,
-        "h": 1440
+        "w": 2400,
+        "h": 1800
       },
       "lastValue": false
     },
     {
       "kind": "tap",
-      "id": "spatial.enable",
-      "widget": "switch",
+      "id": "param.spatial.enable",
+      "widget": "auraSwitch",
       "section": "spatial",
+      "param": "spatial.enable",
       "rel": {
-        "x": 0.8802,
-        "y": 0.2133,
+        "x": 0.9361,
+        "y": 0.2132,
         "w": 0.0294,
-        "h": 0.0464
+        "h": 0.0463
       },
+      "wpx": 40.0,
       "valueFrom": true,
       "anchor": {
         "x": 0.5,
@@ -249,23 +328,25 @@
       },
       "dpr": 1.5,
       "screen": {
-        "w": 2560,
-        "h": 1440
+        "w": 2400,
+        "h": 1800
       },
-      "lastValue": true,
+      "lastValue": false,
       "repeat": 2
     },
     {
       "kind": "tap",
-      "id": "exciter.enable",
-      "widget": "switch",
+      "id": "param.exciter.enable",
+      "widget": "auraSwitch",
       "section": "exciter",
+      "param": "exciter.enable",
       "rel": {
-        "x": 0.8802,
-        "y": 0.2133,
+        "x": 0.9361,
+        "y": 0.2132,
         "w": 0.0294,
-        "h": 0.0464
+        "h": 0.0463
       },
+      "wpx": 40.0,
       "valueFrom": true,
       "anchor": {
         "x": 0.5,
@@ -273,10 +354,10 @@
       },
       "dpr": 1.5,
       "screen": {
-        "w": 2560,
-        "h": 1440
+        "w": 2400,
+        "h": 1800
       },
-      "lastValue": true,
+      "lastValue": false,
       "repeat": 2
     }
   ]

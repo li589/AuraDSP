@@ -104,6 +104,28 @@ class MilkdropPreset {
     _metadataCache.clear();
   }
 
+  /// 当前发布资产清单（相对内置根、`/` 分隔）。由
+  /// [MilkdropBuiltinStaging] 在落盘时按 Flutter AssetManifest 写入，
+  /// 供扫描/解析过滤旧安装目录里残留的已下架脚本。null = 未提供清单。
+  static Set<String>? builtinAssetAllowlist;
+
+  static void setBuiltinAssetAllowlist(Set<String>? allowlist) {
+    if (setEquals(allowlist, builtinAssetAllowlist)) return;
+    builtinAssetAllowlist = allowlist == null ? null : Set.unmodifiable(allowlist);
+    _legacyMigrationCache.clear();
+    _uniqueMigrationCache.clear();
+    _uniqueMigrationCacheStamp.clear();
+    _stemSearchCache.clear();
+    _stemSearchCacheStamp.clear();
+    _metadataCache.clear();
+  }
+
+  static bool setEquals(Set<String>? a, Set<String>? b) {
+    if (identical(a, b)) return true;
+    if (a == null || b == null || a.length != b.length) return false;
+    return a.containsAll(b);
+  }
+
   static final Map<String, MilkdropPreset> _metadataCache = {};
   static final Map<String, String> _legacyMigrationCache = {};
 
@@ -304,6 +326,24 @@ class MilkdropPreset {
   static bool _isObsoleteBuiltinCategory(String category) =>
       _obsoleteBuiltinCategories.contains(category);
 
+  /// 内置根中的旧分类顶层目录：历次重分类遗留，不再属于当前发布资产。
+  static bool isObsoleteBuiltinCategory(String category) =>
+      _obsoleteBuiltinCategories.contains(category);
+
+  static bool isCurrentBuiltinCategory(String category) =>
+      _currentBuiltinCategories.contains(category);
+
+  static String _normalizedRel(String rel) =>
+      rel.replaceAll('\\', '/').replaceAll(RegExp(r'^/+'), '');
+
+  /// 给定内置根相对路径是否属于当前发布资产清单；清单未提供时按 true
+  /// （兼容测试/旧调用方）。
+  static bool isAllowedBuiltinRel(String rel) {
+    final allowlist = builtinAssetAllowlist;
+    if (allowlist == null) return true;
+    return allowlist.contains(_normalizedRel(rel));
+  }
+
   static bool _isObsoleteCategorizedRef(String rel) {
     final parts = rel.replaceAll('\\', '/').split('/');
     return parts.length > 1 && _isObsoleteBuiltinCategory(parts.first);
@@ -339,6 +379,7 @@ class MilkdropPreset {
               !_currentBuiltinCategories.contains(parts.first)) {
             continue;
           }
+          if (!isAllowedBuiltinRel(candidateRel)) continue;
           matches.add(entity);
         }
         return matches.length == 1 ? matches.single.path : null;
@@ -489,7 +530,14 @@ class MilkdropPreset {
     final obsoleteRef = _isObsoleteCategorizedRef(id);
     if ((categorized || hasExtension) && !obsoleteRef) {
       final direct = '$dir$sep${_localRelPath(id)}';
-      if (File(direct).existsSync()) return direct;
+      if (isAllowedBuiltinRel(id) && File(direct).existsSync()) return direct;
+      if (!categorized) {
+        // 扁平旧布局：继续走下方平铺/迁移解析。
+      } else if (!isAllowedBuiltinRel(id)) {
+        final migrated = _findUniqueCurrentMigration(id);
+        if (migrated != null) return migrated;
+        return path;
+      }
     }
     if (obsoleteRef) {
       final cacheKey = '$dir\n$id';
@@ -500,10 +548,10 @@ class MilkdropPreset {
         _legacyMigrationCache[cacheKey] = migrated;
         return migrated;
       }
-      // 找不到唯一当前目标时保留原路径；不删除、不改写旧脚本。
-      final legacyDirect = '$dir$sep${_localRelPath(id)}';
-      if (File(legacyDirect).existsSync()) return legacyDirect;
-      return legacyDirect;
+      // 找不到唯一当前目标时返回伪路径：旧分类脚本可能来自旧版
+      // 安装残留/已下架，不能拿它去喂 projectM（会加载失败回退原生）。
+      // 页面扫描会把失效引用自愈到当前库中的有效预设。
+      return path;
     }
     // 旧版本把三只预设放在内置根的平铺位置；分类化后实际文件位于
     // 子目录。先查平铺路径，再按文件名在分类目录中定位，使旧会话
@@ -520,7 +568,12 @@ class MilkdropPreset {
       final current = _findUniqueCurrentMigration(fileName);
       if (current != null) return current;
     }
-    if (!categorized && File(flat).existsSync()) return flat;
+    final flatRel = hasExtension ? fileName : '$bareId.milk';
+    if (!categorized &&
+        isAllowedBuiltinRel(flatRel) &&
+        File(flat).existsSync()) {
+      return flat;
+    }
     // RV18-APP-28：带分类的非旧分类引用直达不存在即如实失效，不得按
     // 末段 stem 兜底到同名内置（如任意分类 cosmic_warp 被劫持到内置
     // 07_particles 版）。stem 迁移只限裸 id；旧分类已在上面处理。
@@ -538,6 +591,11 @@ class MilkdropPreset {
           final matches = <String>[];
           for (final entity in Directory(dir).listSync(recursive: true)) {
             if (entity is! File) continue;
+            final candidateRel = _relativeToRoot(entity.path, dir);
+            if (candidateRel == null ||
+                !isAllowedBuiltinRel(candidateRel)) {
+              continue;
+            }
             final fileName = entity.uri.pathSegments.lastWhere(
               (s) => s.isNotEmpty,
               orElse: () => '',
@@ -549,7 +607,10 @@ class MilkdropPreset {
       );
       if (stemHit != null) return stemHit;
     }
-    return categorized ? '$dir$sep${_localRelPath(id)}' : flat;
+    if (categorized) {
+      return isAllowedBuiltinRel(id) ? '$dir$sep${_localRelPath(id)}' : path;
+    }
+    return isAllowedBuiltinRel(flatRel) ? flat : path;
   }
 
   /// Parse a MilkDrop .milk file
@@ -906,16 +967,33 @@ MilkdropLibraryScan scanMilkdropLibrary({
   String? builtin,
   List<String> userDirs = const [],
   List<String> looseFiles = const [],
+  List<String>? builtinAllowlist,
 }) {
+  final previousAllowlist = MilkdropPreset.builtinAssetAllowlist;
+  if (builtinAllowlist != null) {
+    MilkdropPreset.setBuiltinAssetAllowlist(builtinAllowlist.toSet());
+  }
   final merged = <String, MilkdropPreset>{};
   var superseded = const <String>{};
   if (builtin != null) {
     final builtinPresets = MilkdropPresetScanner.scanDirectory(builtin);
     final legacyCopies = _findSupersededLegacyCopies(builtin, builtinPresets);
-    superseded = Set.unmodifiable(legacyCopies);
+    final hidden = Set<String>.of(legacyCopies);
     for (final preset in builtinPresets) {
-      // 旧分类中能唯一映射到当前资产的物理副本不再重复展示；不删文件。
-      if (legacyCopies.contains(preset.filePath)) continue;
+      final rel = _relativeToRoot(preset.filePath, builtin);
+      if (rel == null) continue;
+      final normalized = MilkdropPreset._normalizedRel(rel);
+      final top = normalized.split('/').first;
+      // 旧顶层分类（历次重分类遗留）整目录不展示：它们会与当前分类
+      // 显示成同名文件夹，且旧脚本在 projectM 里多半无效/黑屏。
+      if (MilkdropPreset.isObsoleteBuiltinCategory(top) ||
+          !MilkdropPreset.isAllowedBuiltinRel(normalized)) {
+        hidden.add(preset.filePath);
+      }
+    }
+    superseded = Set.unmodifiable(hidden);
+    for (final preset in builtinPresets) {
+      if (hidden.contains(preset.filePath)) continue;
       // 内置根命中的预设打标：持久化时须换成可移植引用（绝对路径
       // 随安装位置/打包形态变化），见 MilkdropPreset.portableRefFor。
       merged.putIfAbsent(
@@ -937,6 +1015,9 @@ MilkdropLibraryScan scanMilkdropLibrary({
         .withCategory(MilkdropPreset.looseCategory, isLooseFile: true);
     merged.putIfAbsent(preset.filePath, () => preset);
   }
+  if (builtinAllowlist != null) {
+    MilkdropPreset.setBuiltinAssetAllowlist(previousAllowlist);
+  }
   return MilkdropLibraryScan(
     presets: merged.values.toList(growable: false),
     aliveFiles: List<String>.unmodifiable(alive),
@@ -949,10 +1030,12 @@ Future<MilkdropLibraryScan> scanMilkdropLibraryAsync({
   String? builtin,
   List<String> userDirs = const [],
   List<String> looseFiles = const [],
+  List<String>? builtinAllowlist,
 }) => Isolate.run(
   () => scanMilkdropLibrary(
     builtin: builtin,
     userDirs: userDirs,
     looseFiles: looseFiles,
+    builtinAllowlist: builtinAllowlist,
   ),
 );

@@ -14,16 +14,14 @@ Future<void> main(List<String> argv) async {
   final args = SetupArgs.parse(argv);
   // 窗口（0.7 native API）：先隐藏，配置完成后首帧再显示——替代 0.5 的
   // waitUntilReadyToShow（无边框/固定尺寸就绪前不露白）。
-  final window = WindowManager.instance.getCurrent();
+  // 静默模式全程无窗口：既不配置/隐藏也不在首帧显示或抢焦点，
+  // 避免静默安装/卸载出现等待遮罩或卡死的可见窗口。
+  final window = args.silentLike ? null : WindowManager.instance.getCurrent();
   if (window != null) {
     window.hide();
     window.setSize(const Size(920, 600).toNative(), false);
     window.center();
     window.title = 'AuraDSP Setup';
-    window.isWindowControlButtonsVisible = false;
-    window.titleBarStyle = TitleBarStyle.hidden;
-    window.setFrameless(true);
-    window.isResizable = false;
   }
   // INS-60：提权校验失败关闭，但须给用户可见说明——此前抛错未捕获，
   // 进程以未处理异常退出、无从诊断（右键以管理员运行向导即命中）。
@@ -31,12 +29,16 @@ Future<void> main(List<String> argv) async {
     args.validateProtectedSession();
     runApp(SetupApp(args: args, wizard: _loadWizardManifest()));
   } catch (e) {
+    // INS-51：静默/自动续跑没有用户可关的错误页，直接带失败码退出。
+    if (args.silentLike) exit(kExitFailure);
     runApp(_FatalApp(message: '$e'));
   }
-  WidgetsBinding.instance.addPostFrameCallback((_) {
-    window?.show();
-    window?.focus();
-  });
+  if (!args.silentLike) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      window?.show();
+      window?.focus();
+    });
+  }
 }
 
 /// 读向导运行时根目录的 wizard_manifest.json（pack.py 写入 ZIP-W）。

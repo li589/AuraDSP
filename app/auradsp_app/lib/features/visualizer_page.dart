@@ -41,6 +41,7 @@ import 'chrome.dart';
 import 'visualizer/lyrics/parsers/lrc_parser.dart';
 import 'visualizer/lyrics/services/media_sync_service.dart';
 import 'visualizer/plugins/milkdrop_builtins.dart';
+import 'visualizer/plugins/milkdrop_library.dart';
 import 'visualizer/plugins/milkdrop_preset.dart';
 import 'visualizer/plugins/milkdrop_roots.dart';
 import 'visualizer/plugins/projectm_native_bridge.dart';
@@ -209,13 +210,7 @@ class _VisualizerPageState extends State<VisualizerPage> {
     _milkdropPickGeneration++;
     MilkdropPreset.remember(preset);
     final cfg = widget.model.visualizerConfig.value;
-    // 内置预设存可移植引用而非绝对路径：AppImage 挂载目录每次启动都变、
-    // 安装目录也可能被搬动，绝对路径下次启动必然失效（2026-12-09 定罪）。
-    final root = _builtinRoot;
-    final persistPath = preset.isBuiltin && root != null
-        ? (MilkdropPreset.portableRefFor(preset.filePath, root) ??
-              preset.filePath)
-        : preset.filePath;
+    final persistPath = _persistablePathFor(preset);
     widget.model.applyVisualizerEdit(
       cfg.copyWith(
         style: VisualizerStyle.projectM,
@@ -224,22 +219,30 @@ class _VisualizerPageState extends State<VisualizerPage> {
     );
   }
 
-  /// 拍平的预设序列（跨分类，顺序与底栏菜单一致：Common 最前、
-  /// 其余按分类 label 字母序）。
+  /// 内置预设存可移植引用而非绝对路径：AppImage 挂载目录每次启动都变、
+  /// 安装目录也可能被搬动，绝对路径下次启动必然失效（2026-12-09 定罪）。
+  String _persistablePathFor(MilkdropPreset preset) {
+    final root = _builtinRoot;
+    if (preset.isBuiltin && root != null) {
+      return MilkdropPreset.portableRefFor(preset.filePath, root) ??
+          preset.filePath;
+    }
+    return preset.filePath;
+  }
+
+  /// 拍平的预设序列（跨分类，顺序与底栏菜单共用同一分组排序：
+  /// Common 最前、其余按原始文件夹名顺序）。
   List<MilkdropPreset> get _flatMilkdropPresets {
     final groups = <String, List<MilkdropPreset>>{};
     for (final preset in _milkdropPresets) {
-      final category = preset.category.trim();
-      final key = '${preset.isLooseFile ? 'file' : 'dir'}:$category';
+      final key = MilkdropLibrary.presetGroupKey(
+        category: preset.category,
+        isLooseFile: preset.isLooseFile,
+      );
       groups.putIfAbsent(key, () => <MilkdropPreset>[]).add(preset);
     }
     final keys = groups.keys.toList()
-      ..sort((a, b) {
-        final aLoose = a.startsWith('file:');
-        final bLoose = b.startsWith('file:');
-        if (aLoose != bLoose) return aLoose ? -1 : 1;
-        return a.toLowerCase().compareTo(b.toLowerCase());
-      });
+      ..sort(MilkdropLibrary.comparePresetGroupKeys);
     final out = <MilkdropPreset>[];
     for (final k in keys) {
       final list = groups[k]!
@@ -374,6 +377,7 @@ class _VisualizerPageState extends State<VisualizerPage> {
           builtin: builtin,
           userDirs: userDirs,
           looseFiles: looseFiles,
+          builtinAllowlist: MilkdropBuiltinStaging.stagedAssetRelPaths,
         );
         presets = scanned.presets;
         aliveFiles = scanned.aliveFiles;
@@ -433,33 +437,76 @@ class _VisualizerPageState extends State<VisualizerPage> {
     }
   }
 
-  /// 存量配置自愈：持久化的预设路径若是已失效的内置绝对路径
-  /// （AppImage 上次运行的挂载目录、已被搬动的安装目录），按相对
-  /// 尾段在本次扫描结果里重新定位该内置预设，并回写可移植引用。
-  /// 用户文件路径不碰：文件确实没了只能由用户重选，视口侧会安静
-  /// 跳过而不是报加载失败。
+  /// 存量配置自愈：
+  ///   · 失效/已下架的 `builtin:` 引用（旧分类如 06_aurora/ion_storm、
+  ///     旧平铺 id）→ 映射到当前唯一同名资产，否则回退到当前库首个预设；
+  ///   · 失效的内置绝对路径（AppImage 上次挂载目录、搬动后的安装目录）→
+  ///     按相对尾段重定位并回写可移植引用，找不到同样回退首个预设；
+  ///   · projectM 模式但路径为空 → 选中当前库首个预设，保证首次进入
+  ///     就加载有效脚本而不是停在原生兜底样式。
+  /// 用户文件路径不碰：文件确实没了只能由用户重选，视口侧会安静跳过。
   void _healStaleBuiltinPresetPath(
     List<MilkdropPreset> presets,
     String? builtinRoot,
   ) {
-    if (builtinRoot == null) return;
+    if (builtinRoot == null || presets.isEmpty) return;
     final cfg = widget.model.visualizerConfig.value;
     final path = cfg.milkdropPresetPath;
-    if (path == null || path.isEmpty) return;
-    if (MilkdropPreset.isBuiltinPath(path)) return;
-    if (File(path).existsSync()) return;
+    final first = _flatMilkdropPresets.isNotEmpty
+        ? _flatMilkdropPresets.first
+        : presets.first;
+    void fallbackToFirst() {
+      widget.model.applyVisualizerEdit(
+        cfg.copyWith(milkdropPresetPath: _persistablePathFor(first)),
+      );
+    }
+
+    if (path == null || path.isEmpty) {
+      if (cfg.style == VisualizerStyle.projectM) fallbackToFirst();
+      return;
+    }
+    if (MilkdropPreset.isBuiltinPath(path)) {
+      for (final preset in presets) {
+        if (preset.matchesReference(path)) {
+          final canonical = _persistablePathFor(preset);
+          if (canonical != path) {
+            widget.model.applyVisualizerEdit(
+              cfg.copyWith(milkdropPresetPath: canonical),
+            );
+          }
+          return;
+        }
+      }
+      // 旧分类已下架（如 ion_storm）或引用失效：不再把旧脚本交给桥，
+      // 直接切到当前库首个有效预设并持久化。
+      fallbackToFirst();
+      return;
+    }
     final rel = MilkdropPreset.builtinRelTail(path);
-    if (rel == null) return;
-    final want = 'builtin:$rel';
-    for (final preset in presets) {
-      if (!preset.isBuiltin) continue;
-      if (MilkdropPreset.portableRefFor(preset.filePath, builtinRoot) == want) {
-        widget.model.applyVisualizerEdit(
-          cfg.copyWith(milkdropPresetPath: want),
-        );
+    if (rel != null) {
+      final obsolete = MilkdropPreset.isObsoleteBuiltinCategory(
+        rel.replaceAll('\\', '/').split('/').first,
+      );
+      final exists = File(path).existsSync();
+      if (exists && !obsolete && MilkdropPreset.isAllowedBuiltinRel(rel)) {
         return;
       }
+      final want = 'builtin:$rel';
+      for (final preset in presets) {
+        if (!preset.isBuiltin) continue;
+        if (preset.matchesReference(want) ||
+            MilkdropPreset.portableRefFor(preset.filePath, builtinRoot) ==
+                want) {
+          widget.model.applyVisualizerEdit(
+            cfg.copyWith(milkdropPresetPath: _persistablePathFor(preset)),
+          );
+          return;
+        }
+      }
+      fallbackToFirst();
+      return;
     }
+    if (File(path).existsSync()) return;
   }
 
   /// 打开单个 Winamp MilkDrop 预设文件（.milk / .milkdrop）。
@@ -707,9 +754,9 @@ class _VisualizerPageState extends State<VisualizerPage> {
                       ? EdgeInsets.zero
                       : EdgeInsets.fromLTRB(
                           context.responsivePageX,
-                          AuraSpace.pageTop,
+                          context.isMobile ? 8 : AuraSpace.pageTop,
                           context.responsivePageX,
-                          AuraSpace.pageBottom,
+                          context.isMobile ? 6 : AuraSpace.pageBottom,
                         ),
                   child: Center(
                     child: ConstrainedBox(

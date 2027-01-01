@@ -88,6 +88,9 @@ def platform_layout(config: str = "Release"):
             (drivers_src, "auravm_bridge.dll"),
             (drivers_src, "auraasio_bridge.dll"),
             (drivers_src, "auravaio_bridge.dll"),
+            # PLG-57：ARM64 原生宿主为可选产物（x64 构建机通常未装 ARM64
+            # 工具链）；缺失时按跳过项处理（rc=2），不阻塞 x64 分发。
+            (engine_src, "plugin_host_arm64.exe"),
         ]
         targets = [
             # T1（2026-12-12 test 整理）：测试二进制集中到 test/binaries/<platform>/，

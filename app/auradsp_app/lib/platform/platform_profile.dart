@@ -5,6 +5,7 @@
 //   `Platform.is*` 只允许出现在 lib/platform/ 内；业务文件一律经本文件查询。
 //
 // 本文件只读环境与编译期常量，无 IO 副作用，可安全被 UI / isolate 引用。
+import 'dart:ffi' show Abi;
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -28,6 +29,19 @@ abstract final class PlatformProfile {
     if (Platform.isLinux) return 'linux';
     if (Platform.isMacOS) return 'macos';
     return 'other';
+  }
+
+  /// 宿主架构标识（PLG-57）：x64 / x86 / arm64，无法判定时为空串。
+  /// 取当前进程 ABI（`Abi.current()`），与 native `hostNativeHostArch()`
+  /// 的编译目标架构同口径——ARM64 Windows 上模拟运行的 x64 进程仍报 x64，
+  /// 这样 VST3 bundle 架构目录优先级与 native `resolvePluginBundleBinary`
+  /// 一致，不会在 x64 引擎里优先挑 arm64-win。
+  static String get hostArch {
+    final abi = Abi.current().toString();
+    if (abi.endsWith('_arm64')) return 'arm64';
+    if (abi.endsWith('_x64')) return 'x64';
+    if (abi.endsWith('_ia32')) return 'x86';
+    return '';
   }
 
   /// Windows 原生组件（VAIO/ASIO 驱动、APO、桥）可用。
@@ -186,8 +200,33 @@ abstract final class PlatformProfile {
   static bool get supportsWindowManagement =>
       Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 
-  /// 配置根目录（Windows: %APPDATA%/AuraDSP；Linux: XDG，见下；其它:
-  /// ~/.config/auradsp）。
+  /// Windows 便携包标记文件名（与 `auradsp_app.exe` 同目录，由打包器
+  /// 写入便携 zip / dist 绿色目录；Setup 载荷剥离）。存在时配置与数据
+  /// 落包内 `portable_data/`，不再与安装版共享 %APPDATA%/AuraDSP
+  /// （2026-12-29 owner 第一批反馈：便携包继承安装版 System APO 配置）。
+  static const String portableFlagName = 'portable.flag';
+  static const String portableDataDirName = 'portable_data';
+
+  /// 纯路径解析（可单测）：标记在位时返回 `<exeDir>/portable_data`。
+  @visibleForTesting
+  static String? portableStorageDir({
+    required String exeDir,
+    required bool flagPresent,
+  }) {
+    if (!flagPresent) return null;
+    return '$exeDir${Platform.pathSeparator}$portableDataDirName';
+  }
+
+  static String? _windowsPortableDir() {
+    final dir = executableDir;
+    final flag = File(
+      '$dir${Platform.pathSeparator}$portableFlagName',
+    );
+    return portableStorageDir(exeDir: dir, flagPresent: flag.existsSync());
+  }
+
+  /// 配置根目录（Windows: %APPDATA%/AuraDSP，便携包为 exe 同目录
+  /// portable_data/；Linux: XDG，见下；其它: ~/.config/auradsp）。
   ///
   /// Linux 按 XDG Base Directory 规范（S5b）：`$XDG_CONFIG_HOME/auradsp`，
   /// 未设时 `~/.config/auradsp`。XDG 变量为相对路径时按规范忽略。
@@ -197,6 +236,8 @@ abstract final class PlatformProfile {
     final over = _overrideConfigDir;
     if (over != null && over.isNotEmpty) return over;
     if (Platform.isWindows) {
+      final portable = _windowsPortableDir();
+      if (portable != null) return portable;
       final appData = Platform.environment['APPDATA'];
       return appData != null
           ? '$appData${Platform.pathSeparator}AuraDSP'
@@ -389,6 +430,20 @@ abstract final class PlatformProfile {
     return _anchored([name, 'lib/$name', 'engine/$name']);
   }
 
+  /// Linux bundle 内 projectM 桥的实际文件名：CMake 以
+  /// OUTPUT_NAME auradsp_projectm_bridge + PREFIX "" 安装到 lib/，
+  /// 落盘为 lib/auradsp_projectm_bridge.so（无 lib 前缀）。旧候选表
+  /// 只列了 lib/libauradsp_projectm_bridge.so，导致 AppImage/包内
+  /// 桥永远加载失败、全部 MilkDrop 预设回退原生样式。
+  static const List<String> linuxProjectMBridgeInstalledCandidates = [
+    'lib/auradsp_projectm_bridge.so',
+    'lib/libauradsp_projectm_bridge.so',
+    'auradsp_projectm_bridge.so',
+    'libauradsp_projectm_bridge.so',
+    'engine/libauradsp_projectm_bridge.so',
+    'engine/auradsp_projectm_bridge.so',
+  ];
+
   /// Optional libprojectM bridge library candidates. The bridge is only
   /// enabled when the native build explicitly links an external projectM SDK.
   /// Desktop candidates are anchored to the executable dir (APP3-01);
@@ -407,13 +462,7 @@ abstract final class PlatformProfile {
       ]);
     }
     if (Platform.isLinux) {
-      return _anchored(const [
-        'lib/libauradsp_projectm_bridge.so',
-        'libauradsp_projectm_bridge.so',
-        'engine/libauradsp_projectm_bridge.so',
-        'auradsp_projectm_bridge.so',
-        'engine/auradsp_projectm_bridge.so',
-      ]);
+      return _anchored(linuxProjectMBridgeInstalledCandidates);
     }
     if (Platform.isMacOS) {
       return _anchored(const [

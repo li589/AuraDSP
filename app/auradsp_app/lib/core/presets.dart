@@ -623,6 +623,25 @@ abstract final class PresetLibrary {
     bool fullRewrite = true,
     bool respectSystemFx = true,
   }) {
+    m.enterPresetApplyScope();
+    try {
+      return _apply(
+        m,
+        preset,
+        fullRewrite: fullRewrite,
+        respectSystemFx: respectSystemFx,
+      );
+    } finally {
+      m.exitPresetApplyScope();
+    }
+  }
+
+  static int _apply(
+    AppModel m,
+    AuraPreset preset, {
+    bool fullRewrite = true,
+    bool respectSystemFx = true,
+  }) {
     // 始终在副本上应用：默认合并/节钩子都不得改写调用方持有的
     // AuraPreset.params。
     final src = Map<String, dynamic>.from(preset.params);
@@ -755,6 +774,7 @@ abstract final class PresetLibrary {
       }
     }
 
+    m.normalizeSpatialStyleAfterPresetApply();
     m.activePresetName = preset.name;
     // 活跃身份带阵营（APP2-24 残余）：面板按（名字+阵营）高亮。
     m.activePresetIsFactory = preset.isFactory;

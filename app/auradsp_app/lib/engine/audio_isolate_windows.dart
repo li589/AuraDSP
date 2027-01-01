@@ -337,6 +337,17 @@ class WindowsCaptureController {
     _send({'evt': 'capturestatus', 'active': activeNow, 'note': note});
   }
 
+  void _sendOutputInfo(AudioOut? out) {
+    final primary = out is MirrorAudioOut ? out.primary : out;
+    _send({
+      'evt': 'outputInfo',
+      'deviceRate': primary?.sampleRate ?? 0,
+      'deviceCh': primary?.channels ?? 0,
+      'bufferFrames': primary?.bufferFrames ?? 0,
+      'engineRate': _engineRate(),
+    });
+  }
+
   Future<WasapiOut> _createOut({
     required String endpointId,
     int? requestedSampleRate,
@@ -508,14 +519,12 @@ class WindowsCaptureController {
           }
         }
         if (out != null && engineRate > 0 && out.sampleRate != engineRate) {
-          // 设备拒绝以引擎率协商：本地链照常跑会变速变调，
-          // 拒绝起链（输出保持已重建状态，用户可换端点或改
-          // 引擎采样率后重试）。
+          // 设备拒绝以引擎率协商并回落原生混音率：不再拒绝起链/回滚
+          // 输出（旧行为让设备选择与实际输出脱节、采样率显示不刷新）。
+          // 泵写设备前按引擎率→设备率重采样，界面经 outputInfo 显示
+          // 实际设备率。
           dbgLog('capturemode: rate mismatch out=${out.sampleRate} '
-              'engine=$engineRate — refuse to attach');
-          await _restoreOutputIfRebuilt();
-          _sendStatus(false, 'rate-mismatch');
-          return;
+              'engine=$engineRate — output resample enabled');
         }
 
         WasapiCapture? cap;
@@ -605,6 +614,7 @@ class WindowsCaptureController {
           back = await _createOut(endpointId: rb, requestedSampleRate: rate);
           back.start();
           _setAudioOut(back);
+          _sendOutputInfo(back);
           restored = true;
           break;
         } catch (e2, st2) {
@@ -616,7 +626,10 @@ class WindowsCaptureController {
           }
         }
       }
-      if (!restored) _setAudioOut(null);
+      if (!restored) {
+        _setAudioOut(null);
+        _sendOutputInfo(null);
+      }
       return false;
     }
     final n = created;
@@ -627,7 +640,7 @@ class WindowsCaptureController {
       WasapiOut? mir;
       try {
         mir = await _createOut(
-            endpointId: mirrorEndpoint, requestedSampleRate: rate);
+            endpointId: mirrorEndpoint, requestedSampleRate: n.sampleRate);
         mir.start();
         if (mir.sampleRate == n.sampleRate) {
           out = MirrorAudioOut(n, mir, onMirrorError: (e, st) {
@@ -662,6 +675,7 @@ class WindowsCaptureController {
       }
     }
     _setAudioOut(out);
+    _sendOutputInfo(out);
     dbgLog('capturemode: output rebuilt endpoint='
         '${endpointId.isEmpty ? "(default)" : endpointId} '
         'rate=${n.sampleRate}');

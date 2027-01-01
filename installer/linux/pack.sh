@@ -7,7 +7,7 @@
 #
 # 产物（默认全量，规格见 installer/docs/03 §5）：
 #   auradsp_<VERSION>_amd64.deb                 正式安装包
-#   auradsp-driver-loopback_<VERSION>_all.deb   驱动包（snd-aloop 配置）
+#   auradsp-driver-loopback_<VERSION>-<REV>_all.deb 驱动包（snd-aloop 配置，独立 revision）
 #   AuraDSP-v<VERSION>-x86_64.AppImage          便携包
 #   AuraDSP-Linux-x64-v<VERSION>.tar.gz         便携包（补充形态）
 # Flatpak / Snap 为预留：只校验清单文件在位，不产出商店包。

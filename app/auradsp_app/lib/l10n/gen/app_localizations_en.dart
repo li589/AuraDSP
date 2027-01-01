@@ -230,6 +230,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get vaioStatusLoadFailed => 'Load failed';
 
   @override
+  String get vaioStatusRebootPending => 'Restart required';
+
+  @override
   String vaioStatusReady(String track) {
     return '$track driver ready';
   }
@@ -1048,6 +1051,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String sampleRatePinnedReplayFailed(int rate) {
+    return 'The system session is running at $rate Hz · some parameters weren\'t restored';
+  }
+
+  @override
   String get sessionReasonUnsupportedWidth =>
       'this output format isn\'t supported yet';
 
@@ -1060,6 +1068,9 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get sessionReasonGeometryMismatch =>
       'the channel count can\'t be changed in place (needs a rebuild)';
+
+  @override
+  String get sessionReasonReplayFailed => 'some parameters weren\'t restored';
 
   @override
   String get sessionReasonUnspecified => 'no reason given';
@@ -3660,6 +3671,16 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String plugArchIncompatibleBadge(String arch) {
+    return '$arch incompatible';
+  }
+
+  @override
+  String plugArchIncompatibleHint(String arch) {
+    return 'This plugin is built for $arch. The current host cannot load it; install the matching host or plugin build.';
+  }
+
+  @override
   String get plugUnreadableBadge => 'Unsupported';
 
   @override
@@ -4387,6 +4408,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get androidModePlain => 'Exclusive';
 
   @override
+  String get androidModeAttach => 'Attach';
+
+  @override
   String get androidModeShizukuShort => 'Shizuku';
 
   @override
@@ -4408,7 +4432,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get androidModePlainDesc =>
-      'Capture and exclusive output, no root needed';
+      'Exclusive output via notification or alarm channel';
+
+  @override
+  String get androidModeAttachDesc =>
+      'Captures all apps and mutes each session\'s original audio (no Shizuku)';
 
   @override
   String get exclusiveNoticeTitle => 'About Plain Exclusive mode';
@@ -4425,7 +4453,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get exclusiveNoticeAlarm =>
-      'Alarm output: processed sound plays through the alarm channel, so silent mode and Do Not Disturb won\'t block it.';
+      'Alarm output: processed sound plays through the notification or alarm channel; silent mode and Do Not Disturb won\'t block the alarm channel.';
+
+  @override
+  String get exclusiveNoticeHeadphone =>
+      'Note: with headphones or Bluetooth earphones connected, the alarm channel usually still plays through the phone speaker (not the headphones). For headphone output, use Attach or Shizuku mode instead.';
 
   @override
   String get exclusiveNoticeMuted =>
@@ -4441,7 +4473,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get androidModeShizukuDesc =>
-      'Process only the selected apps (needs Shizuku)';
+      'Process only the selected apps and mute their original audio (needs Shizuku)';
 
   @override
   String get androidModeClassicDesc =>
@@ -4469,7 +4501,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get androidModeHint =>
-      'Two ways in: Rootless needs no root and captures other apps\' sound to process it; Root uses a system effect module and takes over all system audio.';
+      'Two ways in: Rootless needs no root (Exclusive uses the notification/alarm channel; Attach/Shizuku mute each session\'s original audio); Root uses a system effect module and takes over all system audio.';
 
   @override
   String get androidPendingServiceHint =>
@@ -4480,6 +4512,25 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get androidModeRootEnhanced => 'Root · Enhanced';
+
+  @override
+  String get androidAttachHint =>
+      'Captures all media/game sound and mutes each session\'s original audio; processed sound uses the normal media stream, so headphones/Bluetooth work and notification/alarm streams aren\'t occupied. Apps that block capture or refuse the effect may be silent or leave original audio.';
+
+  @override
+  String get androidAttachDumpReady =>
+      'Original-audio muting ready (DUMP session permission granted)';
+
+  @override
+  String get androidAttachDumpMissing =>
+      'DUMP session permission not granted: some apps may not have their original audio muted (double audio or silence possible). Grant once via Shizuku, or via ADB:';
+
+  @override
+  String get androidAttachGrantDump => 'Grant session permission via Shizuku';
+
+  @override
+  String get androidAttachDumpAdb =>
+      'adb shell pm grant com.auradsp.app android.permission.DUMP';
 
   @override
   String get androidShizukuNotInstalled =>
@@ -4495,7 +4546,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get androidShizukuReady =>
-      'Shizuku ready: only the checked apps will be processed';
+      'Shizuku ready: only the checked apps are processed, with their original audio muted';
 
   @override
   String get androidShizukuRequest => 'Request authorization';
@@ -4514,7 +4565,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get androidSessionsHint =>
-      'None checked = process everything; changes apply the next time processing starts';
+      'None checked = process everything; checked apps have their original audio muted per session; changes apply the next time processing starts';
 
   @override
   String get androidSessionBlocked => 'This app blocks capture';
@@ -4628,8 +4679,24 @@ class AppLocalizationsEn extends AppLocalizations {
       'Exclusive processing of system audio started';
 
   @override
+  String get noticeAttachStarted =>
+      'Attach processing started (capturing all apps and muting each session\'s original audio)';
+
+  @override
+  String get noticeAttachNoDump =>
+      'DUMP session permission not granted: some apps may not be muted (double audio possible). Grant once via ADB, or authorize Shizuku to get it automatically';
+
+  @override
+  String get noticeAttachDumpGranted =>
+      'Session permission granted (Attach mode no longer needs Shizuku running)';
+
+  @override
+  String get noticeAttachDumpGrantFailed =>
+      'Couldn\'t grant DUMP session permission: make sure Shizuku is authorized, or grant it via ADB';
+
+  @override
   String get noticeCaptureSelectedApps =>
-      'Processing selected apps started (Shizuku)';
+      'Processing selected apps started (Shizuku, per-session original mute)';
 
   @override
   String get noticeCaptureSystemAudio => 'Processing system audio started';
@@ -4800,7 +4867,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get noticeExclusiveFallbackShizuku =>
-      'Shizuku isn\'t ready — processing all apps in plain Rootless mode';
+      'Shizuku isn\'t ready — processing all apps in Attach mode (per-session original mute)';
 
   @override
   String get noticeApoFileEffectsOff =>
@@ -4843,6 +4910,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get noticeVaioDriverRestart =>
       'AuraVAIO driver installed; the old driver is still in memory — restart the PC for the new driver to fully take effect';
+
+  @override
+  String get noticeVaioDriverUninstallRestart =>
+      'AuraVAIO driver uninstalled; the old driver is still in memory — restart the PC to finish removing it';
 
   @override
   String get noticeApoAutoAttached =>
@@ -4985,6 +5056,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String noticeVaioBridgeStartFailed(String note) {
     return 'VAIO bridge failed to start: $note';
+  }
+
+  @override
+  String noticeVaioEndpointFallback(String requested, String actual) {
+    return 'VAIO output endpoint “$requested” is unavailable — switched to “$actual”';
   }
 
   @override

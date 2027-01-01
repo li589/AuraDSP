@@ -34,6 +34,7 @@ public:
 
     /* IAudioEngine */
     bool open(int sampleRate, int channels, size_t framesPerBuffer) override;
+    void setChannelLayout(uint32_t inputMask, uint32_t outputMask) override;
     void process(const float* in, float* out, size_t frames, int channels) override;
     void reset() override;
     void close() override;
@@ -100,6 +101,14 @@ private:
     int mRate = 0;
     int mChannels = 0;
     size_t mBlock = 0;
+    /* 流序（Android layoutMask/Windows 位序）↔引擎规范序映射。
+     * 仅在 open 成功后由 setChannelLayout 在控制面配置一次；RT 只读。 */
+    int mInMap[8] = {0, 1, 2, 3, 4, 5, 6, 7};
+    int mOutMap[8] = {0, 1, 2, 3, 4, 5, 6, 7};
+    bool mInPermute = false;
+    bool mOutPermute = false;
+    std::vector<float> mPermIn;
+    std::vector<float> mPermOut;
     std::atomic<float> mPostGain{1.0f};
 
     struct ParamRecord {

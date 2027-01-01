@@ -2489,10 +2489,10 @@ static int s11() {
               "S11 [2] the rebuild thread ran reconfigure() once");
         SessionStateFrame done{};
         check(spinUntil([&] { return readSessionState(f.fx, &done) &&
-                                      done.state == SessionStateCode::kProcessing; }, 3000),
-              "S11 [2] rebuild completes and the session is processing again");
+                                      done.state == SessionStateCode::kDegraded &&
+                                      done.reason == SessionReasonCode::kReplayFailed; }, 3000),
+              "S11 [2] rebuild completes as degraded(replay_failed) (AND-17)");
         check(done.rate == 96000, "S11 [2] telemetry reports the new processing rate");
-        check(done.reason == SessionReasonCode::kNone, "S11 [2] reason cleared after the rebuild");
         check(f.engine->openRate.load() == 96000, "S11 [2] the engine was rebuilt at 96k");
         check(done.replayFailed == 1 && f.engine->replayReplayedCount() == 1 &&
                   f.engine->replayTotalCount() == 2,
@@ -2503,6 +2503,17 @@ static int s11() {
             check(pumpsExpect(f, 0.25f, 0.1875f),
                   "S11 [2] processing resumes on the new rate instance");
             check(f.engine->processCalls.load() == calls + 1, "S11 [2] engine used again");
+        }
+        {
+            int32_t count8 = 8;
+            check(isExc(f.fx.setParameter(pNamedSet("channels.count", &count8, 4)),
+                        EX_ILLEGAL_ARGUMENT),
+                  "S11 [2] geometry mismatch still rejected in replay-degraded state");
+            SessionStateFrame afterMismatch{};
+            check(readSessionState(f.fx, &afterMismatch) &&
+                      afterMismatch.state == SessionStateCode::kDegraded &&
+                      afterMismatch.reason == SessionReasonCode::kReplayFailed,
+                  "S11 [2] geometry mismatch does not hide replay_failed");
         }
         check(f.fx.close().isOk(), "S11 [2] close after the rebuild");
         check(EventFlag::liveCount() == 0, "S11 [2] no EventFlag left alive after close");
@@ -2810,8 +2821,10 @@ static int s16() {
     f.engine->nextReplayFailed = 7; /* 下一次 getter 属于首个 RESET。 */
     check(f.fx.command(CommandId::RESET).isOk(), "S16 first RESET with forced old count");
     SessionStateFrame st{};
-    check(readSessionState(f.fx, &st) && st.replayFailed == 7,
-          "S16 a current RESET publishes its own count");
+    check(readSessionState(f.fx, &st) && st.replayFailed == 7 &&
+              st.state == SessionStateCode::kDegraded &&
+              st.reason == SessionReasonCode::kReplayFailed,
+          "S16 a current RESET publishes its own count as degraded(replay_failed)");
 
     /* 确定性交错：RESET 在数据锁内取到旧值 7 后被挡在 getter 返回处；测试
      * 持有 HAL mMutex，确保它还没发布。放行并等 RESET 结束后，再执行一次
@@ -2833,11 +2846,22 @@ static int s16() {
     staleReset.join();
     SessionStateFrame rebuilt{};
     check(spinUntil([&] { return readSessionState(f.fx, &rebuilt) &&
-                                      rebuilt.state == SessionStateCode::kProcessing &&
+                                      rebuilt.state == SessionStateCode::kDegraded &&
+                                      rebuilt.reason == SessionReasonCode::kReplayFailed &&
                                       rebuilt.rate == 96000; }, 5000),
-          "S16 newer rebuild publishes after the stale RESET");
+          "S16 newer rebuild publishes degraded(replay_failed) after the stale RESET");
     check(rebuilt.replayFailed == 1,
           "S16 stale RESET did not overwrite the newer rebuild replay count");
+
+    /* AND-17：重放恢复完整后，RESET 必须把 degraded(replay_failed) 收回 processing/none。 */
+    f.engine->replayFailed = 0;
+    check(f.fx.command(CommandId::RESET).isOk(), "S16 RESET with full replay");
+    SessionStateFrame recovered{};
+    check(readSessionState(f.fx, &recovered) &&
+              recovered.state == SessionStateCode::kProcessing &&
+              recovered.reason == SessionReasonCode::kNone &&
+              recovered.replayFailed == 0,
+          "S16 full replay restores processing/none");
 
     check(f.fx.close().isOk(), "S16 close after stale-reset/rebuild race");
     check(openFx(f.fx, &f.ret).isOk(), "S16 reopen");

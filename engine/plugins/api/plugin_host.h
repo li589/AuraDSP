@@ -28,7 +28,9 @@
 #include <thread>
 #include <condition_variable>
 
+#include "platform/port/module.h"
 #include "plugins/plugin_limits.h"
+#include "plugin_host_arch.h"
 
 namespace auradsp {
 
@@ -64,6 +66,9 @@ struct PluginMetadata {
      * UI 据此把「外来平台」与「32 位」「文件损坏」显示成三种不同原因，
      * 而不是一律说成 32 位不兼容。 */
     std::string binaryPlatform;
+    /* 二进制架构（PLG-57，2026-12-28）："x86" / "x64" / "arm64"；空 = 未探测。
+     * 与 is64Bit 正交：ARM64 与 x64 同为 64 位，但宿主路由与兼容提示不同。 */
+    std::string binaryArch;
     bool hasEditor = true;
     /* 2026-11-04：该条目元数据是否来自快扫（纯文件头启发式：文件名/目录/PE
      * 版本资源）。快扫值是猜测值，加载路不得让它压过格式原生真值——
@@ -196,10 +201,11 @@ public:
     static std::vector<ScanCandidate> enumerate(const std::vector<std::string>& searchPaths);
     static std::vector<PluginMetadata> scan(const std::vector<std::string>& searchPaths, bool deepScan);
     static bool queryMetadata(const std::string& filePath, PluginFormat format, std::vector<PluginMetadata>& outPlugins);
-    /* 解析 bundle 内的真实二进制。探测顺序：x86_64-win（本进程架构）→
-     * x86-win（32 位，仅识别不加载）。outArch 非空时写入命中目录名
-     * （"x86_64-win" / "x86-win"），未命中留空——D1 的根因就是旧实现
-     * 只探测 x86_64-win，缺失即 return ""，32 位 bundle 被静默丢弃。 */
+    /* 解析 bundle 内的真实二进制。探测顺序按宿主架构：x64 宿主优先
+     * x86_64-win → x86-win → arm64-win；ARM64 宿主优先 arm64-win →
+     * x86_64-win → x86-win。outArch 非空时写入命中目录名，未命中留空——
+     * D1 的根因就是旧实现只探测 x86_64-win，缺失即 return ""，32 位 bundle
+     * 被静默丢弃；PLG-57 追加 arm64-win 让 ARM64 bundle 可发现。 */
     static std::string resolveBundleBinary(const std::string& bundlePath, PluginFormat format,
                                            std::string* outArch = nullptr);
 
@@ -209,6 +215,10 @@ public:
      * 假信息（见 docs/20-执行/插件扫描归属重构与崩溃隔离-2026-11-04.md D-5）。 */
     static void setArchBridgeAvailable(bool available);
     static bool archBridgeAvailable();
+    /* 架构宿主可用性（PLG-57）：本机架构恒可用（可进程内加载）；跨架构
+     * 仅在对应宿主客户端成功启动后可用。快扫/深扫据此产出精确不兼容条目。 */
+    static void setArchHostAvailable(HostArch arch, bool available);
+    static bool archHostAvailable(HostArch arch);
 };
 
 /* 逐槽故障闩锁的阶段与类别（Part I D4 / Q0-1 定版，全平台、
@@ -310,7 +320,7 @@ public:
          * prepare 在锁外算出、runControlTask 据此闩锁。 */
         std::atomic<int> lastLoadCategory{0};
         std::atomic<uint32_t> execInFlight{0};
-        std::atomic<int> remoteClientKind{0}; // 0=local, 1=x64, 2=x86
+        std::atomic<int> remoteClientKind{0}; // 0=local, 1=x64, 2=x86, 3=arm64
     };
 
     PluginHostManager();
@@ -347,7 +357,8 @@ public:
     std::string getAllScannedJson() const;
 
     // Slot-Aware Lifecycle & Control (slot = 0 .. kMaxPluginSlots-1)
-    bool loadPluginSlot(size_t slot, const std::string& path, const std::string& pluginId, double sampleRate, uint32_t maxBlockSize);
+    bool loadPluginSlot(size_t slot, const std::string& path, const std::string& pluginId, double sampleRate, uint32_t maxBlockSize,
+                        const platform::ModuleTrustedIdentity* trusted = nullptr);
 
     /* 挂载前预检（P1，2026-12-07）：**强制**经外部宿主解析目标元数据。
      *
@@ -369,7 +380,8 @@ public:
      */
     bool probePluginViaHost(const std::string& path,
                             std::vector<PluginMetadata>& out,
-                            std::string& err);
+                            std::string& err,
+                            const platform::ModuleTrustedIdentity* trusted = nullptr);
     void unloadPluginSlot(size_t slot);
     void setBypassSlot(size_t slot, bool bypass);
     bool isBypassedSlot(size_t slot) const;
@@ -408,7 +420,8 @@ public:
      *       （靠 inFlight/hasActive 无锁握手），于是全程不阻塞。
      * 调用方：提交后立即返回，之后轮询 slotTaskState 直到终态。 */
     bool submitSlotLoadAsync(size_t slot, const std::string& path, const std::string& pluginId,
-                             double sampleRate, uint32_t maxBlockSize);
+                             double sampleRate, uint32_t maxBlockSize,
+                             const platform::ModuleTrustedIdentity* trusted = nullptr);
     bool submitSlotUnloadAsync(size_t slot);
     int slotTaskState(size_t slot) const;   // 0=无 1=进行中 2=成功 3=失败
     bool slotTaskPending(size_t slot) const;
@@ -461,7 +474,8 @@ public:
      * createInstance / activate），在锁外执行；commit 只把指针挂进槽位。 */
     std::unique_ptr<IPluginInstance> prepareInstance(size_t slot, const std::string& path,
                                                      const std::string& pluginId,
-                                                     double sampleRate, uint32_t maxBlockSize);
+                                                     double sampleRate, uint32_t maxBlockSize,
+                                                     const platform::ModuleTrustedIdentity* trusted = nullptr);
     void commitInstanceLocked(size_t slot, std::unique_ptr<IPluginInstance> instance);
 
     // ---- C3 异步挂载/卸载：控制线程 + 任务队列 ----
@@ -473,6 +487,8 @@ public:
         std::string pluginId;
         double sampleRate = 48000.0;
         uint32_t maxBlockSize = 1024;
+        platform::ModuleTrustedIdentity trusted;
+        bool hasTrusted = false;
     };
     bool submitTaskLocked(ControlTask task);
     bool enqueueControlTask(ControlTask task);
@@ -499,24 +515,21 @@ public:
     std::array<PluginSlot, kMaxPluginSlots> m_slots;
     bool m_remoteMode = false;
 #ifndef AURADSP_HOST_INPROC
-    std::shared_ptr<PluginHostClient> m_remoteClient;
-    /* 双宿主：32 位桥客户端（plugin_host_x86）。仅当其 start()
-     * 成功（进程模式开启且宿主在位）时非空；remoteClientFor 按
-     * 插件二进制位数在两者间分派，32 位插件优先桥宿主，其余
-     * （含位数未知）一律走 x64 客户端，与单宿主时代行为一致。 */
-    std::shared_ptr<PluginHostClient> m_remoteClientX86;
+    /* 多架构宿主客户端（PLG-57）：按 HostArch 索引（X64=0/X86=1/Arm64=2）。
+     * 本机架构客户端遵循 AURA_PLUGIN_HOST_MODE=process 与仅扫描语义；
+     * 跨架构客户端只要 OS 可运行且 exe 在位即恒为远程。 */
+    std::array<std::shared_ptr<PluginHostClient>, 3> m_remoteClients;
     /* T8（2026-12-17，owner 裁定 A）：扫描/预检专用宿主，与槽宿主分离。
-     * 扫描超时只杀这里 client 的进程，已挂槽的 m_remoteClient(X86) 不受影响。
-     * 懒创建（首次深扫/预检才拉起），同位数复用；进程死亡后下次重建。 */
-    std::shared_ptr<PluginHostClient> m_scanClient;
-    std::shared_ptr<PluginHostClient> m_scanClientX86;
+     * 扫描超时只杀这里 client 的进程，已挂槽的 m_remoteClients 不受影响。
+     * 懒创建（首次深扫/预检才拉起），同架构复用；进程死亡后下次重建。 */
+    std::array<std::shared_ptr<PluginHostClient>, 3> m_scanClients;
     std::mutex m_scanClientMutex;
-    std::shared_ptr<PluginHostClient> ensureScanClient(int bits);
+    std::shared_ptr<PluginHostClient> ensureScanClient(HostArch arch);
     std::shared_ptr<PluginHostClient> remoteClientFor(
         const std::string& path);
-    /* 深扫分派（2026-11-04）：按候选二进制位数选出「能加载它的那个宿主」。
-     * 32 位 → 桥宿主；64 位 → x64 宿主（含仅扫描用途的实例）；位数未知或宿主
-     * 不可用 → nullptr，调用方按格式各自回退（VST3/CLAP 进程内、VST2 快扫）。 */
+    /* 深扫分派（2026-11-04，PLG-57 扩展为三架构）：按候选二进制架构选出
+     * 「能加载它的那个宿主」。x86 → 桥宿主；x64 → x64 宿主；arm64 → ARM64
+     * 宿主；架构未知或宿主不可用 → nullptr，调用方按格式各自回退。 */
     std::shared_ptr<PluginHostClient> remoteScanClientFor(
         const std::string& binaryPath);
 

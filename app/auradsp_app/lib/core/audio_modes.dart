@@ -88,6 +88,7 @@ abstract final class AudioModes {
   // 'rootless' 沿用存量 id = 独占；语义与依赖见 android_processing_mode.dart。
   static const List<String> android = [
     'rootless',
+    'rootless_attach',
     'rootless_shizuku',
     'system_fx',
     'root',
@@ -97,8 +98,12 @@ abstract final class AudioModes {
   static const List<String> macos = ['system', 'virtual', 'driver'];
   static const List<String> fallback = ['auto'];
 
+  // 2026-12-29 owner 第一批反馈：Windows 鲜装默认改为管线范式
+  // （composeMode 产出 'vaio'，输入/输出缺省 wasapi/wasapi → 进程内
+  // 捕获链），不再默认落 System APO（旧默认让便携包鲜装即 APO
+  // 影子，第三方插件被拦）。
   static const Map<String, String> defaults = {
-    'windows': 'sysapo',
+    'windows': 'vaio',
     'android': 'rootless',
     'linux': 'virtual',
     'macos': 'system',
@@ -143,6 +148,7 @@ abstract final class AudioModes {
         return categoryAsio;
       case 'root':
       case 'rootless':
+      case 'rootless_attach':
       case 'rootless_shizuku':
       case 'system_fx':
       case 'root_enhanced':
@@ -269,6 +275,57 @@ abstract final class AudioModes {
       return (category: categoryAsio, flavor: flavor);
     }
     return (category: category, flavor: flavor);
+  }
+
+  /// 启动/会话恢复时收口 (audioMode, modeCategory) 一致性（2026-12-29
+  /// owner 第一批反馈）：旧版 Windows 默认模式为 sysapo，鲜装配置在
+  /// 归一化后落成 audioMode='sysapo' + modeCategory='pipeline'（状态层
+  /// 按 audioMode 走 APO 影子/能力，界面与管线却按 pipeline 起捕获链），
+  /// 便携包共享旧配置亦同。Windows 以合法范式类别为主重算 audioMode
+  /// （类别缺失/非法时由 audioMode 推导；管线对含 ASIO 时与
+  /// migrateParadigm 同口径升 ASIO 范式），其它平台维持原模式归一。
+  static ({String audioMode, String modeCategory, String asioFlavor})
+      reconcileMode({
+    required String? audioMode,
+    required String? modeCategory,
+    required String? attachmentMode,
+    String? pipelineInput,
+    String? pipelineOutput,
+    String? asioFlavor,
+    String? os,
+  }) {
+    final o = os ?? currentOs();
+    final validMode = normalize(audioMode, o);
+    if (o != 'windows') {
+      return (
+        audioMode: validMode,
+        modeCategory: categoryForMode(validMode),
+        asioFlavor: asioFlavor ?? 'client',
+      );
+    }
+    final rawCat = categories.contains(modeCategory)
+        ? modeCategory!
+        : categoryForMode(validMode);
+    final mig = migrateParadigm(
+      category: rawCat,
+      pipelineInput: pipelineInput ?? inputWasapi,
+      pipelineOutput: pipelineOutput ?? outputWasapi,
+      asioFlavor: asioFlavor,
+    );
+    final composed = normalize(
+      composeMode(
+        category: mig.category,
+        attachmentMode: attachmentMode,
+        pipelineOut: pipelineOutput,
+        os: o,
+      ),
+      o,
+    );
+    return (
+      audioMode: composed,
+      modeCategory: mig.category,
+      asioFlavor: mig.flavor,
+    );
   }
 
   /// 模式切换时对 pipelineOutput 的覆写（非损口径，2026-11-09

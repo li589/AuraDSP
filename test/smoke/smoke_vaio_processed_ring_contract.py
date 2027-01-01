@@ -34,8 +34,8 @@ def read(rel):
 ipc = read("core/desktop/windows-drivers/common/AuraVaioIpc.h")
 check("volatile ULONG      CaptureSource;" in ipc,
       "shared header carries the CaptureSource field")
-check("Reserved[11]" in ipc,
-      "header size preserved (Reserved shrinks to 11)")
+check("ULONG               ChannelMask;" in ipc and "Reserved[10]" in ipc,
+      "header size preserved (ChannelMask promoted from Reserved, 10 left)")
 check("IOCTL_AURAVAIO_MAP_PROCESSED_RING" in ipc and "0x805" in ipc,
       "MAP_PROCESSED_RING ioctl defined (0x805)")
 check("IOCTL_AURAVAIO_UNMAP_PROCESSED_RING" in ipc and "0x806" in ipc,
@@ -82,6 +82,8 @@ check("CaptureSource = 0" in unmap
 pump = brg.split("DWORD WINAPI VaioPumpThreadProc", 1)[1]
 check("WriteProcessedRingBlock" in pump,
       "pump produces into the processed ring on the VAIO-out path")
+check("chmap_mask_remap" in brg.split("static void WriteProcessedRingBlock", 1)[1].split("DWORD WINAPI VaioPumpThreadProc", 1)[0],
+      "processed ring writes in capture endpoint Windows mask order")
 check("AUDCLNT_BUFFERFLAGS_SILENT" not in brg,
       "r64 main-path silence gate retired (2x2 S-B re-scope)")
 conv = read("core/desktop/windows-drivers/bridge/vaio_bridge/VaioSampleConvert.h")

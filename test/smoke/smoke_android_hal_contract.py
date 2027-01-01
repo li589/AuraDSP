@@ -116,6 +116,7 @@ A12_TEXT = {
     "A12.engine_reconfigure_missing": "AuradspEngine 未提供 reconfigure（换率重建）或 reset() 未委托给它",
     "A12.rebuilding_unreachable": "session.state 的 rebuilding 不可达 / replay_failed 仍写死 0",
     "A12.backoff_missing": "重建失败没有 60 s 退避记录（会反复重建、反复断音）",
+    "A12.replay_failed_not_degraded": "重放部分失败仍报 processing（AND-17 要求 degraded(replay_failed)）",
 }
 
 
@@ -398,6 +399,11 @@ def a12_violations(effect_base_cpp, effect_base_h, engine_cpp, engine_h):
     fill = function_body(effect_base_cpp, "AidlEffectBase::fillSessionStateLocked(") or ""
     if ("kRebuilding" not in effect_base_cpp or "out->replayFailed = mReplayFailed" not in fill):
         v.append("A12.rebuilding_unreachable")
+
+    # ⑦b AND-17：重放部分失败必须发布 degraded(replay_failed)，不能报 processing。
+    if ("kReplayFailed" not in effect_base_cpp or
+            "mSessionReason = SessionReasonCode::kReplayFailed" not in effect_base_cpp):
+        v.append("A12.replay_failed_not_degraded")
 
     # ⑧ 失败退避：请求路径与重建线程都用同一份 60 s 退避记录。
     # 退避字面值钉死 60s（TST1-49）：只查 token 时改 1/3600 照绿。
@@ -841,6 +847,10 @@ FIXED_EFFECT_BASE = (
     '    }\n'
     '    return ::ndk::ScopedAStatus::ok();\n'
     '}\n'
+    'void publishReplayState(int replayFailed) {\n'
+    '    if (replayFailed > 0) { mSessionState = SessionStateCode::kDegraded;\n'
+    '        mSessionReason = SessionReasonCode::kReplayFailed; }\n'
+    '}\n'
     '::ndk::ScopedAStatus AidlEffectBase::close() {\n'
     '    EventFlag* efGroup = nullptr;\n'
     '    {\n'
@@ -1053,7 +1063,8 @@ int main() {
           SessionStateCode::kDegraded == 2 && SessionStateCode::kRebuilding == 3 &&
           SessionReasonCode::kNone == 0 && SessionReasonCode::kUnsupportedWidth == 1 &&
           SessionReasonCode::kRateOutOfRange == 2 && SessionReasonCode::kEngineReject == 3 &&
-          SessionReasonCode::kGeometryMismatch == 4);
+          SessionReasonCode::kGeometryMismatch == 4 &&
+          SessionReasonCode::kReplayFailed == 5);
 
     // 越界拒绝，且不写出参
     size_t sentinel = 12345;

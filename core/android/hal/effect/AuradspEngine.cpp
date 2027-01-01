@@ -15,6 +15,8 @@
  */
 #include "AuradspEngine.h"
 
+#include "chain/channel_mask.h"
+
 #include <android/log.h>
 
 #include <cmath>
@@ -133,6 +135,36 @@ bool AuradspEngine::open(int sampleRate, int channels, size_t framesPerBuffer) {
     return true;
 }
 
+void AuradspEngine::setChannelLayout(uint32_t inputMask, uint32_t outputMask) {
+    std::lock_guard<std::mutex> lk(mMutex);
+    auto buildMap = [&](uint32_t mask, int* map) -> bool {
+        for (int i = 0; i < 8; ++i) map[i] = i;
+        if (mask == 0 || mChannels < 1 || mChannels > 8) return false;
+        const unsigned norm = chmap_mask_normalize(mChannels, mask);
+        if (norm == 0) return false;
+        int winToEng[8] = {0, 1, 2, 3, 4, 5, 6, 7};
+        if (!chmap_mask_win_to_eng(mChannels, norm, winToEng)) return false;
+        bool identity = true;
+        for (int i = 0; i < mChannels; ++i) {
+            map[i] = winToEng[i];
+            if (map[i] != i) identity = false;
+        }
+        return !identity;
+    };
+    mInPermute = buildMap(inputMask, mInMap);
+    mOutPermute = buildMap(outputMask, mOutMap);
+    const size_t need = mBlock * static_cast<size_t>(mChannels);
+    if ((mInPermute || mOutPermute) && need > 0) {
+        if (mPermIn.size() < need) mPermIn.resize(need);
+        if (mPermOut.size() < need) mPermOut.resize(need);
+    }
+    if (mInPermute || mOutPermute) {
+        ALOGI("channel layout: inMask=0x%X outMask=0x%X ch=%d inPerm=%d outPerm=%d",
+              inputMask, outputMask, mChannels, mInPermute ? 1 : 0,
+              mOutPermute ? 1 : 0);
+    }
+}
+
 void AuradspEngine::process(const float* in, float* out, size_t frames, int channels) {
     if (!mHandle) {
         if (out != in) {
@@ -174,11 +206,37 @@ void AuradspEngine::process(const float* in, float* out, size_t frames, int chan
         haveExpected = true;
         break;
     }
+    const size_t samples = frames * static_cast<size_t>(channels);
+    const bool canPermute = mBlock > 0 && frames <= mBlock &&
+                            samples <= mPermIn.size() &&
+                            samples <= mPermOut.size();
+    const bool permIn = mInPermute && canPermute;
+    const bool permOut = mOutPermute && canPermute;
+    const float* engineIn = in;
+    float* engineOut = out;
+    if (permIn) {
+        for (size_t f = 0; f < frames; ++f) {
+            const float* src = in + f * static_cast<size_t>(channels);
+            float* dst = mPermIn.data() + f * static_cast<size_t>(channels);
+            for (int i = 0; i < channels; ++i) dst[mInMap[i]] = src[i];
+        }
+        engineIn = mPermIn.data();
+    }
+    if (permOut) {
+        engineOut = mPermOut.data();
+    }
     const auradsp_status geometryStatus =
             haveExpected
-                ? auradsp_process_geometry(mHandle, in, out,
+                ? auradsp_process_geometry(mHandle, engineIn, engineOut,
                                            static_cast<int>(frames), &expected)
                 : AURADSP_E_PARAM;
+    if (geometryStatus == AURADSP_OK && permOut) {
+        for (size_t f = 0; f < frames; ++f) {
+            const float* src = mPermOut.data() + f * static_cast<size_t>(channels);
+            float* dst = out + f * static_cast<size_t>(channels);
+            for (int i = 0; i < channels; ++i) dst[i] = src[mOutMap[i]];
+        }
+    }
     if (geometryStatus != AURADSP_OK) {
         if (out != in) {
             std::memcpy(out, in, frames * static_cast<size_t>(channels) * sizeof(float));

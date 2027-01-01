@@ -17,6 +17,8 @@ public:
 
     bool load(const std::string& path, const std::string& pluginId,
               const PluginMetadata* scanSeed = nullptr) override;
+    bool loadTrusted(const std::string& path, const std::string& pluginId,
+                     const platform::ModuleTrustedIdentity* trusted);
     void unload() override;
     bool activate(double sampleRate, uint32_t maxBlockSize) override;
     void deactivate() override;

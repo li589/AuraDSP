@@ -53,7 +53,7 @@ def main():
     chmap = read("engine/chain/channel_map.h")
     check("BusChForSlot: delegates to unified table (r55)",
           "return chmap_stream_pos(procCh, 8, slot);" in pump
-          and "if (streamCh == 8) return c + 4;" in chmap)
+          and "chmap_stream_pos" in chmap and "chmap_engine_speaker_at" in chmap)
     check("discrete gather uses BusChForSlot",
           "ab->r[base + BusChForSlot(procCh, ch)]" in pump)
     check("scatter uses BusChForSlot (same table both ways)",

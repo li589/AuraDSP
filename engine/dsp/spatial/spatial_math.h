@@ -12,6 +12,14 @@ static constexpr float kSpatHeadRadius = 0.0875f;  // 头半径（m）
 static constexpr float kSpatSoundSpeed = 343.0f;   // 声速（m/s）
 static constexpr float kSpatPi = 3.14159265358979f;
 
+/* 2026-12-31 受控标定（docs/20-执行/空间音频测试资产工具套件与HRIR导入包-2026-12-31.md §8.6）：
+ * 以 8 套密集 SOFA 为参考、只调远耳增益/远耳低通/后向耳廓衰减三自由度网格搜索得到。
+ * 标定前：far_gain 6.02 dB（1−0.5·ax）、far_lp_min 2500 Hz、rear_atten 6.2 dB。
+ * 标定后：far_gain 10 dB、far_lp_min 5000 Hz、rear_atten 0 dB（rear 仅保留峰值频率迁移）。 */
+static constexpr float kSpatFarGainDb = 10.0f;      // 90° 远耳增益衰减 dB
+static constexpr float kSpatFarLpMinHz = 5000.0f;   // ≥110° 远耳一阶低通截止 Hz
+static constexpr float kSpatRearAttenDb = 0.0f;     // 后向耳廓峰衰减 dB
+
 inline float spat_clampf(float v, float lo, float hi) {
     /* RV18-ENG-22（2026-12-21）：NaN 走两条比较都为假会原样透传，随后进
      * (int) 转换是 UB。按 std::max/min 的口径落到下界。 */
@@ -29,6 +37,14 @@ inline float spat_wrap_deg(float deg) {
     if (deg > 180.0f) deg -= 360.0f;
     else if (deg < -180.0f) deg += 360.0f;
     return deg;
+}
+
+/* 远耳线性增益（1.0 → 90° 处 10^(-kSpatFarGainDb/20)）；立体声与多声道双耳
+ * 两条路径共用，避免常量各写一份（2026-12-31 标定后统一）。 */
+inline float spatial_far_gain(float degrees) {
+    const float ax = spat_clampf(std::fabs(degrees) / 90.0f, 0.0f, 1.0f);
+    const float slope = 1.0f - std::pow(10.0f, -kSpatFarGainDb / 20.0f);
+    return 1.0f - slope * ax;
 }
 
 /* ENG-19 / BUG-S06：角度平滑必须走最短弧。直接对 ±180° 两侧目标做线性

@@ -240,7 +240,7 @@ v = test_start_violations(
 check("VAIO vaio_test_start notifies after exchange", not v, "; ".join(v))
 
 start_body = func_body(driver, "AuraAsioDriver::start()")
-call_at = start_body.find("m_engineLoader.StreamBoundary(m_engine)")
+call_at = start_body.find("StreamBoundaryGuarded(&m_engineLoader, m_engine)")
 pump_at = start_body.find("AudioPumpThreadProc")
 short_at = start_body.find("if (!stopPending) return ASE_OK;")
 check("driver start() notifies before pump thread creation",

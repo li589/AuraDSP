@@ -51,6 +51,7 @@
 #include <cstdio>
 #include <cstring>
 #include <deque>
+#include <fstream>
 #include <functional>
 #include <future>
 #include <memory>
@@ -1286,6 +1287,58 @@ static void record_completion(auradsp_projectm_context* ctx, uint64_t id,
 }
 
 #if AURADSP_PM_HAS_GL_PLATFORM
+// libprojectM's PresetFileParser opens paths with narrow std::ifstream, which
+// fails on Windows for non-ASCII (e.g. Chinese) preset folder names. Read the
+// file ourselves with a UTF-8 -> UTF-16 wide open and hand the bytes to
+// projectm_load_preset_data instead.
+static bool read_preset_file_utf8(const std::string& path,
+                                  std::string& out) {
+#if defined(_WIN32)
+    if (path.empty()) return false;
+    const int wlen = MultiByteToWideChar(
+        CP_UTF8, MB_ERR_INVALID_CHARS, path.data(),
+        static_cast<int>(path.size()), nullptr, 0);
+    if (wlen <= 0) return false;
+    std::wstring wpath(static_cast<size_t>(wlen), L'\0');
+    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path.data(),
+                            static_cast<int>(path.size()), wpath.data(),
+                            wlen) <= 0) {
+        return false;
+    }
+    FILE* f = _wfopen(wpath.c_str(), L"rb");
+    if (f == nullptr) return false;
+    if (fseek(f, 0, SEEK_END) != 0) {
+        fclose(f);
+        return false;
+    }
+    const long len = ftell(f);
+    if (len < 0 || static_cast<unsigned long>(len) > 0x100000ul) {
+        fclose(f);
+        return false;
+    }
+    if (fseek(f, 0, SEEK_SET) != 0) {
+        fclose(f);
+        return false;
+    }
+    out.resize(static_cast<size_t>(len));
+    const size_t got = out.empty() ? 0 : fread(out.data(), 1, out.size(), f);
+    fclose(f);
+    return got == out.size();
+#else
+    std::ifstream f(path, std::ios::in | std::ios::binary);
+    if (!f) return false;
+    f.seekg(0, std::ios::end);
+    const auto len = f.tellg();
+    if (len < 0 || static_cast<unsigned long long>(len) > 0x100000ull) {
+        return false;
+    }
+    f.seekg(0, std::ios::beg);
+    out.resize(static_cast<size_t>(len));
+    if (!out.empty()) f.read(out.data(), static_cast<std::streamsize>(len));
+    return f.good() || f.eof();
+#endif
+}
+
 static uint64_t enqueue_preset_load(
     const std::shared_ptr<auradsp_projectm_context>& ctx,
     const std::string& path, bool is_restoration);
@@ -1369,8 +1422,18 @@ static uint64_t enqueue_preset_load(
         bool ok = false;
         try {
             c->preset_load_failed.store(false, std::memory_order_release);
-            projectm_load_preset_file(c->pm, path.c_str(), true);
-            ok = !c->preset_load_failed.load(std::memory_order_acquire);
+            std::string preset_data;
+            if (read_preset_file_utf8(path, preset_data)) {
+                if (preset_data.find('\0') != std::string::npos) {
+                    ok = false;
+                } else {
+                    projectm_load_preset_data(c->pm, preset_data.c_str(), true);
+                    ok = !c->preset_load_failed.load(std::memory_order_acquire);
+                }
+            } else {
+                projectm_load_preset_file(c->pm, path.c_str(), true);
+                ok = !c->preset_load_failed.load(std::memory_order_acquire);
+            }
         } catch (...) {
             ok = false;
         }

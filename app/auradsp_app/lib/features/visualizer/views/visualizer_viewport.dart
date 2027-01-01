@@ -791,11 +791,13 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
 
         Widget body;
         if (widget.config.style == VisualizerStyle.bars) {
+          // A-08：窄屏右侧纵轴刻度不再用桌面级 24+12+28 边距压榨频谱宽度。
+          final compact = MediaQuery.sizeOf(context).width < 600;
           body = Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AuraSpace.xl,
-              AuraSpace.lg,
-              AuraSpace.xl,
+            padding: EdgeInsets.fromLTRB(
+              compact ? AuraSpace.md : AuraSpace.xl,
+              compact ? AuraSpace.md : AuraSpace.lg,
+              compact ? AuraSpace.sm : AuraSpace.xl,
               AuraSpace.md,
             ),
             child: Row(
@@ -814,7 +816,7 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
                   ),
                 ),
                 if (widget.config.showDbScale) ...[
-                  const SizedBox(width: AuraSpace.md),
+                  SizedBox(width: compact ? AuraSpace.xs : AuraSpace.md),
                   const VisualizerDbScale(),
                 ],
               ],

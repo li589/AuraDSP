@@ -8,6 +8,7 @@
 // 这里用纯逻辑断言钉住「拍平顺序」与「原生死循环域」，不依赖 Widget。
 import 'package:flutter_test/flutter_test.dart';
 import 'package:auradsp_app/core/visualizer_types.dart';
+import 'package:auradsp_app/features/visualizer/plugins/milkdrop_library.dart';
 
 void main() {
   group('底栏上/下一个（2026-12-16）', () {
@@ -37,19 +38,25 @@ void main() {
       }
     });
 
-    test('MilkDrop 拍平顺序：Common（散文件）在前的排序键', () {
-      // 与 visualizer_page.dart 的 _flatMilkdropPresets 同一排序口径：
-      //   key = 'file:<cat>' / 'dir:<cat>'，file 优先，其次按 key 小写比较。
-      final keys = ['dir:01_flow', 'file:', 'dir:12_mandala', 'dir:03_ring'];
-      keys.sort((a, b) {
-        final aLoose = a.startsWith('file:');
-        final bLoose = b.startsWith('file:');
-        if (aLoose != bLoose) return aLoose ? -1 : 1;
-        return a.toLowerCase().compareTo(b.toLowerCase());
-      });
-      expect(keys.first, 'file:', reason: '散文件（Common）应排最前');
-      expect(keys[1], 'dir:01_flow');
-      expect(keys.last, 'dir:12_mandala');
+    test('MilkDrop 拍平顺序与菜单共用分组排序：Common 最前、文件夹按原名', () {
+      // 与 visualizer_page.dart / visualizer_hud.dart 共用
+      // MilkdropLibrary.comparePresetGroupKeys：保留 01_/02_ 排序前缀，
+      // 不能按去掉前缀后的显示名（Flow/Mandala/Ring）排序。
+      final keys = [
+        'dir:12_mandala',
+        'dir:03_ring',
+        'file:Common',
+        'dir:01_flow',
+        'dir:10_sunset',
+      ];
+      keys.sort(MilkdropLibrary.comparePresetGroupKeys);
+      expect(keys.first, 'file:Common', reason: '散文件（Common）应排最前');
+      expect(keys.sublist(1), [
+        'dir:01_flow',
+        'dir:03_ring',
+        'dir:10_sunset',
+        'dir:12_mandala',
+      ]);
     });
 
     test('跨分类循环：末尾的下一个回到开头，开头的上一个到末尾', () {

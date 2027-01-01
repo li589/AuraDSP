@@ -22,6 +22,7 @@
 #include <string>
 #include <vector>
 
+#include "plugin_host_arch.h"
 #include "win32_compat.h"
 
 namespace fs = std::filesystem;
@@ -108,6 +109,19 @@ std::string extractVendorFromPath(const std::string& filePath);
 // 给出三态。（与 Win32 版同名的 bool peIs64Bit 全仓零调用方——PLG-57，
 // 2026-12-28 已删除，两个平台一并。）
 int pluginBinaryBitness(const std::wstring& binaryPath);
+
+/* 二进制架构（PLG-57，2026-12-28）：与 Win32 版同语义，按 ELF e_machine
+ * 区分 x86 / x64 / ARM64；pluginBinaryBitness() 仍保持 32/64/0 三态。 */
+PluginBinaryArch pluginBinaryArch(const std::wstring& binaryPath);
+/// 规范小写名："x86" / "x64" / "arm64"；Unknown 返回空串。
+const char* pluginBinaryArchName(PluginBinaryArch arch);
+/// 当前编译目标架构。
+PluginBinaryArch hostNativeArch();
+/// 当前编译目标架构名（"x86" / "x64" / "arm64"）。
+const char* hostNativeArchName();
+/// 当前 OS 是否能运行该架构的宿主可执行体（POSIX 原生架构；Linux x64
+/// 额外允许既有 x86 位桥）。
+bool hostArchRunnable(PluginBinaryArch arch);
 
 /* 二进制目标平台（2026-12-07）：插件文件自身编译的目标 OS。
  * 与 Win32 版同语义：区分「跨平台插件」「32 位插件」「文件损坏」——

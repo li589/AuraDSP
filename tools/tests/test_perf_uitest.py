@@ -108,6 +108,20 @@ class CollectMergeTest(unittest.TestCase):
         steps = m.build_steps(rows, self.stats())
         self.assertEqual(len(steps), 2)
 
+    def test_derived_events_do_not_break_merge(self):
+        # 真实录制里 control.hit 之间会夹着 param.send / engine.ack 等派生
+        # 事件；它们不是独立操作，不能把同一次连点/拖动拆成多步。
+        m = self.m
+        rows = [hit("2026-12-12T00:00:00"),
+                {"ts": "2026-12-12T00:00:00.300", "cat": "param",
+                 "action": "send.dropped", "data": {}},
+                {"ts": "2026-12-12T00:00:00.400", "cat": "engine",
+                 "action": "ack", "data": {}},
+                hit("2026-12-12T00:00:01")]
+        steps = m.build_steps(rows, self.stats())
+        self.assertEqual(len(steps), 1)
+        self.assertEqual(steps[0].get("repeat"), 2)
+
 
 def scroll(ts, cid="settings.listView", offset=312.4, **extra):
     data = {"id": cid, "offset": offset}

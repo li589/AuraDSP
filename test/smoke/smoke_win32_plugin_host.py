@@ -113,6 +113,7 @@ def test_invariants():
         cmake = f.read()
     check("plugin_host_x64" in cmake, "CMakeLists.txt 包含 plugin_host_x64 目标")
     check("plugin_host_x86" in cmake, "CMakeLists.txt 包含 plugin_host_x86 目标")
+    check("plugin_host_arm64" in cmake, "CMakeLists.txt 包含 plugin_host_arm64 目标")
     check("auradsp_test_vst3" in cmake and "ProbeVST3" in cmake,
           "CMakeLists.txt 包含自建 VST3 探针目标 auradsp_test_vst3")
 
@@ -121,6 +122,17 @@ def test_invariants():
         client = f.read()
     check("plugin_host_x86.exe" in client and "plugin_host_x64.exe" in client,
           "plugin_host_client.cpp 包含 x86 与 x64 宿主路径分派")
+    check("plugin_host_arm64.exe" in client,
+          "plugin_host_client.cpp 包含 ARM64 宿主路径分派")
+    shared_cpp = os.path.join(ROOT, "engine", "plugins", "platform", "win32", "host", "plugin_shared_region.cpp")
+    with open(shared_cpp, encoding="utf-8") as f:
+        shared = f.read()
+    check("ERROR_ALREADY_EXISTS" in shared and "hostPid.store(0" in shared,
+          "PLG-14 Win32 共享区已存在失败关闭并重置宿主状态")
+    check("hostPid.load" in client,
+          "PLG-14 客户端 Hello 后核对共享头 hostPid")
+    check(r'dir + L"\\..\\"' not in client,
+          "PLG-15 Win32 宿主 exe 定位不含 .. 父目录候选")
 
     scanner_cpp = os.path.join(ROOT, "engine", "plugins", "driver", "plugin_scanner.cpp")
     with open(scanner_cpp, encoding="utf-8") as f:
@@ -137,6 +149,16 @@ def test_invariants():
     m86 = pe_machine(h86)
     check(m64 == 0x8664, f"plugin_host_x64.exe 是 AMD64 PE (0x{m64:x})")
     check(m86 == 0x14c, f"plugin_host_x86.exe 是 i386 PE (0x{m86:x})")
+
+    # PLG-57：ARM64 宿主在 x64 构建机上是可选产物（需 VS ARM64 工具链）；
+    # 在位时必须确为 ARM64 PE，缺失不判红。
+    harm64 = os.path.join(engine_out, "plugin_host_arm64.exe")
+    if os.path.isfile(harm64):
+        m_arm64 = pe_machine(harm64)
+        check(m_arm64 == 0xAA64,
+              f"plugin_host_arm64.exe 是 ARM64 PE (0x{m_arm64:x})")
+    else:
+        print(f"  INFO: plugin_host_arm64.exe 未构建（可选产物）: {harm64}")
 
 
 def test_32bit_bridge():

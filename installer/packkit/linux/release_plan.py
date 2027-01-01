@@ -25,7 +25,7 @@ from pathlib import Path
 from .. import paths
 from ..common import die, log
 from ..deliver import DeliveryItem
-from ..naming import LINUX_MODES, RESOURCE_TIERS, LinuxArtifactNames
+from ..naming import DRIVER_REVISION, LINUX_MODES, RESOURCE_TIERS, LinuxArtifactNames
 from ..release_api import Gate
 from . import appimage
 
@@ -49,6 +49,41 @@ def _tool_missing() -> list[str]:
 # installer/linux/driver/README.md 同口径；少任何一项都会让「开机加载」与
 # 「照提示手动加载」得到不同的卡）。
 ALOOP_REQUIRED_OPTIONS = ("index=2", "enable=1")
+
+# INS-03（2026-12-29）：官方 Linux 构建的 glibc 基线（03 §1）。宿主 glibc
+# 高于基线时产物可能引用更高版本 GLIBC 符号，在 Ubuntu 22.04 上跑不起来。
+GLIBC_BASELINE = (2, 35)
+
+
+def _host_glibc_version() -> tuple[int, int] | None:
+    try:
+        lib, ver = platform.libc_ver()
+    except Exception:
+        return None
+    if lib != "glibc" or not ver:
+        return None
+    parts = ver.split(".")
+    try:
+        return int(parts[0]), int(parts[1])
+    except (ValueError, IndexError):
+        return None
+
+
+def glibc_gate(strict: bool = False) -> Gate:
+    """宿主 glibc 基线门禁：>2.35 默认 WARN，strict（--publish/--strict）FAIL。"""
+    ver = _host_glibc_version()
+    if ver is None:
+        status = "FAIL" if strict else "WARN"
+        return Gate("glibc 基线", status,
+                    "无法读取宿主 glibc 版本（官方发布需 Ubuntu 22.04 / glibc 2.35）")
+    text = f"{ver[0]}.{ver[1]}"
+    if ver > GLIBC_BASELINE:
+        status = "FAIL" if strict else "WARN"
+        return Gate(
+            "glibc 基线", status,
+            f"宿主 glibc {text} > 2.35（官方发布需 Ubuntu 22.04 / glibc 2.35；"
+            "当前产物可能要求更高 GLIBC 符号）")
+    return Gate("glibc 基线", "OK", f"宿主 glibc {text}（基线 2.35）")
 
 
 def aloop_options(conf: str) -> list[str]:
@@ -84,7 +119,7 @@ class LinuxPlan:
         self.bundle = bundle or paths.LINUX_BUNDLE
 
     # ---- 门禁 ----
-    def preflight(self, tiers: list[str]) -> list[Gate]:
+    def preflight(self, tiers: list[str], *, strict: bool = False) -> list[Gate]:
         gates: list[Gate] = []
 
         machine = platform.machine()
@@ -101,6 +136,8 @@ class LinuxPlan:
                 "异架构机禁止打包"))
         else:
             gates.append(Gate("平台", "OK", f"{sys.platform}/{machine}"))
+
+        gates.append(glibc_gate(strict))
 
         missing = _tool_missing()
         gates.append(Gate(
@@ -186,7 +223,7 @@ class LinuxPlan:
         names = LinuxArtifactNames(version=ver["AURADSP_VERSION"],
                                    tag=ver["AURADSP_TAG"])
         return (f"{ver['AURADSP_TAG']}（{names.build('deb')} / "
-                f"{names.build('appimage')} 等四件）")
+                f"{names.build('driver')} 等四件）")
 
     # ---- 执行 ----
     def prepare(self, build: bool, force: bool = False) -> None:
@@ -292,7 +329,8 @@ class LinuxPlan:
                         and k not in fields:
                     fields[k] = v.strip()
         want_pkg = "auradsp" if mode == "deb" else "auradsp-driver-loopback"
-        want_ver = f"{version}-1" if mode == "deb" else version
+        want_ver = (f"{version}-1" if mode == "deb"
+                    else f"{version}-{DRIVER_REVISION}")
         if fields.get("Package") != want_pkg:
             raise die(f"deb 包名不对: {p.name} 是 "
                       f"{fields.get('Package')!r}，应为 {want_pkg!r}")

@@ -76,39 +76,53 @@ public:
         useCount_[idx & 1].fetch_sub(1, std::memory_order_acq_rel);
     }
 
-    bool IsOpen() const {
-        const int idx = active_.load(std::memory_order_acquire);
-        return sinks_[idx].IsOpen();
+    bool IsOpen() {
+        const int idx = Acquire();
+        const bool v = sinks_[idx].IsOpen();
+        Release(idx);
+        return v;
     }
 
-    double GetTargetSampleRate() const {
-        const int idx = active_.load(std::memory_order_acquire);
-        return sinks_[idx].GetTargetSampleRate();
+    double GetTargetSampleRate() {
+        const int idx = Acquire();
+        const double v = sinks_[idx].GetTargetSampleRate();
+        Release(idx);
+        return v;
     }
 
-    int GetTargetChannels() const {
-        const int idx = active_.load(std::memory_order_acquire);
-        return sinks_[idx].GetTargetChannels();
+    int GetTargetChannels() {
+        const int idx = Acquire();
+        const int v = sinks_[idx].GetTargetChannels();
+        Release(idx);
+        return v;
     }
 
-    int GetValidBitsPerSample() const {
-        const int idx = active_.load(std::memory_order_acquire);
-        return sinks_[idx].GetValidBitsPerSample();
+    int GetValidBitsPerSample() {
+        const int idx = Acquire();
+        const int v = sinks_[idx].GetValidBitsPerSample();
+        Release(idx);
+        return v;
     }
 
-    bool UsedConfiguredEndpoint() const {
-        const int idx = active_.load(std::memory_order_acquire);
-        return sinks_[idx].UsedConfiguredEndpoint();
+    bool UsedConfiguredEndpoint() {
+        const int idx = Acquire();
+        const bool v = sinks_[idx].UsedConfiguredEndpoint();
+        Release(idx);
+        return v;
     }
 
-    uint64_t GetTotalFramesRendered() const {
-        const int idx = active_.load(std::memory_order_acquire);
-        return sinks_[idx].GetTotalFramesRendered();
+    uint64_t GetTotalFramesRendered() {
+        const int idx = Acquire();
+        const uint64_t v = sinks_[idx].GetTotalFramesRendered();
+        Release(idx);
+        return v;
     }
 
-    std::wstring GetEndpointIdCopy() const {
-        const int idx = active_.load(std::memory_order_acquire);
-        return std::wstring(sinks_[idx].GetEndpointId());
+    std::wstring GetEndpointIdCopy() {
+        const int idx = Acquire();
+        std::wstring v(sinks_[idx].GetEndpointId());
+        Release(idx);
+        return v;
     }
 
 private:

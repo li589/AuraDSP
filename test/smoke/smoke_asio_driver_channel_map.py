@@ -24,6 +24,12 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 DRIVER = os.path.join(
     ROOT, "core", "desktop", "windows-drivers", "04_asio_driver",
     "AuraAsioDriver.cpp")
+SINK = os.path.join(
+    ROOT, "core", "desktop", "windows-drivers", "04_asio_driver",
+    "AuraAsioWasapiSink.cpp")
+SINK_H = os.path.join(
+    ROOT, "core", "desktop", "windows-drivers", "04_asio_driver",
+    "AuraAsioWasapiSink.h")
 ISOLATE = os.path.join(
     ROOT, "app", "auradsp_app", "lib", "engine", "audio_isolate.dart")
 ENGINE_DLL = EA.require_engine_lib()
@@ -106,6 +112,46 @@ int main() {
     chmap_scatter_discrete(e2, 2, d, 6, 1);
     const float x2[6] = {1, 2, 0, 0, 0, 0};
     check("matrix/discrete expansion uses stream-pos targets", frame_near(d, x2, 6));
+
+    // WIN-20/56：Windows dwChannelMask 位序 <-> 引擎规范序。
+    check("mask normalize accepts 5.1 back/side and 7.1 wide/surround",
+          chmap_mask_normalize(6, 0x3F) == 0x3F &&
+          chmap_mask_normalize(6, 0x60F) == 0x60F &&
+          chmap_mask_normalize(8, 0xFF) == 0xFF &&
+          chmap_mask_normalize(8, 0x63F) == 0x63F);
+    check("mask normalize rejects unknown/wrong-width masks",
+          chmap_mask_normalize(6, 0x33) == 0 &&
+          chmap_mask_normalize(8, 0x3F) == 0 &&
+          chmap_mask_normalize(6, 0x800) == 0);
+    {
+        float p8[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+        chmap_mask_permute_to_engine(p8, 8, 0x63F, 1);
+        const float want8[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+        check("mask permute 7.1 surround identity",
+              frame_near(p8, want8, 8));
+        float p8w[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+        chmap_mask_permute_to_engine(p8w, 8, 0xFF, 1);
+        const float want8w[8] = {1, 2, 3, 4, 7, 8, 5, 6};
+        check("mask permute 7.1 wide Windows -> engine order",
+              frame_near(p8w, want8w, 8));
+        float p6[6] = {1, 2, 3, 4, 5, 6};
+        chmap_mask_permute_to_engine(p6, 6, 0x3F, 1);
+        check("mask permute 5.1 back is identity into engine slots",
+              frame_near(p6, p6, 6));
+    }
+    {
+        const float canon8[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+        float out8[8] = {};
+        chmap_mask_remap(canon8, 8, out8, 8, 0x63F, 1);
+        const float wantOut8[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+        check("mask remap engine -> 7.1 surround identity",
+              frame_near(out8, wantOut8, 8));
+        float out8w[8] = {};
+        chmap_mask_remap(canon8, 8, out8w, 8, 0xFF, 1);
+        const float wantOut8w[8] = {1, 2, 3, 4, 7, 8, 5, 6};
+        check("mask remap engine -> 7.1 wide endpoint order",
+              frame_near(out8w, wantOut8w, 8));
+    }
 
     std::printf(failures ? "NATIVE CHANNEL MAP FAILURES: %d\n" : "NATIVE CHANNEL MAP ALL PASS\n", failures);
     return failures ? 1 : 0;
@@ -199,7 +245,7 @@ def engine_fixtures():
         (0, [fl * n, fr * n, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
         (1, [fl * n, fr * n, (fl + fr) * k * n, 0.0,
              fl * k * n, fr * k * n,
-             (fl - fr) * 0.5 * n, (fr - fl) * 0.5 * n]),
+             fl * k * n, fr * k * n]),
     ]
     for fill, frame in matrix_cases:
         got = process(0, fill, fl, fr, 0.0)
@@ -290,7 +336,7 @@ def main():
     driver_flat = " ".join(driver.split())
     check("ASIO pump snapshots requested and active geometry together",
           "m_requestedGeometry.Load(&requested)" in driver and
-          "GetActiveGeometry(m_engine, &activeAbi)" in driver and
+          "GetActiveGeometryGuarded(&m_engineLoader, m_engine, &activeAbi)" in driver and
           "const bool geometryReady" in driver)
     check("ASIO matrix narrowing delegates chmap_fold",
           "chmap_fold(m_interleavedIn, (int)ch, m_engIn, engCh" in driver)
@@ -302,12 +348,21 @@ def main():
           "(int)m_bufferSize); }" in driver_flat)
     check("ASIO output scatter preserves slot sources",
           "chmap_scatter_discrete(engOut, engCh, m_proc, (int)ch" in driver)
-    # WIN-01: narrow stream into a wider WASAPI sink must scatter by
-    # channel_map (4ch BL/BR -> 6/8-wide rear slots), never prefix-push.
-    check("WIN-01 sink expansion scatters discrete",
-          "chmap_scatter_discrete(m_proc, (int)ch, m_multiOut, sinkCh" in driver)
+    # WIN-20/56: sink output maps engine canonical order to the endpoint
+    # Windows dwChannelMask order (6/8-wide BL/BR vs SL/SR), never prefix-push.
+    check("WIN-20 sink output remaps by endpoint dwChannelMask",
+          "chmap_mask_remap(m_proc, (int)ch, m_multiOut, sinkCh" in driver and
+          "sink->GetTargetChannelMask()" in driver)
     check("WIN-01 no prefix push into wider sink",
           "else if (ch <= sinkCh)" not in driver)
+    with open(SINK, encoding="utf-8") as f:
+        sink = f.read()
+    with open(SINK_H, encoding="utf-8") as f:
+        sink_h = f.read()
+    check("WIN-20 sink reads and exposes mix-format dwChannelMask",
+          "dwChannelMask" in sink and
+          "chmap_mask_normalize(m_targetChannels" in sink and
+          "GetTargetChannelMask" in sink_h)
     check("ASIO process expected geometry comes from active snapshot",
           "const auradsp_geometry expected{\n"
           "                        active.generation, active.channels, active.mode}" in driver)
@@ -324,8 +379,8 @@ def main():
     check("manual WASAPI pump reuses one full-capacity output/raw buffer",
           "final outBufEng = outPtrEng8.asTypedList(maxBlock * 8);" in isolate and
           isolate.count("outPtrEng8.asTypedList(") == 1 and
-          "rawMulti.fillRaw(outBufEng, frames, w.sampleRate);" in isolate and
-          "w.write(outBufEng, frames: frames, srcCh: engineChCount)" in isolate)
+          "rawMulti.fillRaw(outBufEng, frames, engineRateInt);" in isolate and
+          "writtenDevFrames = writeDevice(outSrc, outChCount);" in isolate)
 
     print("RESULT:", "FAIL " + ",".join(FAIL) if FAIL else "PASS")
     return 1 if FAIL else 0

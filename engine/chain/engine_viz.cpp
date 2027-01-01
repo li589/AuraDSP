@@ -178,17 +178,15 @@ static void compute_bands(auradsp_handle h, const float* hist, int pos, int kN,
     /* 4) 32 对数带：幅度归一（汉宁相干增益 0.5 × 单边 2）→ dBFS → [0,1] */
     const float amp_scale = 4.0f / (float)kN;
     for (int b = 0; b < AURADSP_VIZ_BANDS; ++b) {
-        /* bin 归属按中心频率落带（BandBinRange，第四十二轮 S6）：
-         * 旧截断口径把纯音峰系统性记高一带（60Hz→band5、
-         * 120Hz→band8）；窄带借最近 bin 的旧补丁并入该函数。 */
-        int lo = 0, hb = 0;
-        if (!BandBinRange(kBandEdges[b], kBandEdges[b + 1], bin_hz, nmag,
-                          &lo, &hb)) {
+        /* bin 归属按中心频率落带（第四十二轮 S6）；无 bin 落入的窄带
+         * 按几何中心插值，避免相邻带复用同一 bin 导致两根柱恒等高。 */
+        int nBins = 0;
+        const float m = BandPeakMagnitude(
+            mag, kBandEdges[b], kBandEdges[b + 1], bin_hz, nmag, &nBins);
+        if (m < 0.0f) {
             out_bands[b] = 0;
             continue;
         }
-        float m = 0;
-        for (int i = lo; i < hb; ++i) if (mag[i] > m) m = mag[i];
         /* 峰值统计偏置校正（2026-11-23 晚，user 报「频谱高频大部分
          * 时候比低频高」定罪）：对数带的高频带 bin 数随带号爆炸
          * （48kHz/4096 时 band0 仅 1 个 bin、band31 有 273 个），
@@ -202,7 +200,6 @@ static void compute_bands(auradsp_handle h, const float* hist, int pos, int kN,
          * 窗相关、有效独立数略小于 N，校正为近似（残余 ≲1 dB，
          * 远小于原倾斜）。两条 tap 共用本函数，EQ 合成不变式在
          * 差分中自动抵消、不受影响。 */
-        const int nBins = hb - lo;
         float peakCorr = 1.0f;
         if (nBins > 1) {
             const float hn = logf((float)nBins) + 0.5772157f

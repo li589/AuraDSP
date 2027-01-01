@@ -1,5 +1,8 @@
 #include "process_plugin_proxy.h"
 
+#include "plugin_format_driver.h"
+#include "win32_util.h"
+
 #include <algorithm>
 #include <cstring>
 #if !defined(_WIN32)
@@ -25,6 +28,15 @@ void copyInfoToMetadata(const ipc::RemotePluginInfo& info, PluginMetadata& meta)
     meta.isCompatible = info.isCompatible != 0;
     meta.latency = info.latency;
 }
+
+std::string resolveBinaryArch(const std::string& path) {
+    std::string bin = path;
+    if (auto* driver = PluginDriverRegistry::instance().findForPath(path)) {
+        const std::string resolved = driver->resolveBinary(path);
+        if (!resolved.empty()) bin = resolved;
+    }
+    return pluginBinaryArchName(pluginBinaryArch(utf8ToWide(bin)));
+}
 } // namespace
 
 ProcessPluginProxy::ProcessPluginProxy(std::shared_ptr<PluginHostClient> client,
@@ -40,12 +52,18 @@ ProcessPluginProxy::~ProcessPluginProxy() = default;
 bool ProcessPluginProxy::load(const std::string& path, const std::string& pluginId,
                               const PluginMetadata* scanSeed) {
     (void)scanSeed;
+    return loadTrusted(path, pluginId, nullptr);
+}
+
+bool ProcessPluginProxy::loadTrusted(const std::string& path,
+                                     const std::string& pluginId,
+                                     const platform::ModuleTrustedIdentity* trusted) {
     if (!m_client) return false;
 
     ipc::RemotePluginInfo info = {};
     std::string error;
     if (!m_client->load(static_cast<uint32_t>(m_slot), path, pluginId,
-                        m_sampleRate, m_maxBlock, info, error)) {
+                        m_sampleRate, m_maxBlock, info, error, trusted)) {
         m_failed.store(true, std::memory_order_release);
         return false;
     }
@@ -74,6 +92,8 @@ bool ProcessPluginProxy::load(const std::string& path, const std::string& plugin
      * SetEvent 无需再加锁；load 成功前的失败路径不会走到这里。 */
     m_wakeEvent = m_client->wakeEvent();
     copyInfoToMetadata(info, m_metadata);
+    m_metadata.binaryPlatform = hostBinaryPlatformName();
+    m_metadata.binaryArch = resolveBinaryArch(path);
     m_busInfo = PluginBusInfo{};
     m_busInfo.inputBuses = static_cast<int>(info.inputBuses);
     m_busInfo.outputBuses = static_cast<int>(info.outputBuses);

@@ -30,6 +30,7 @@ ci.yml 新增 Windows ctest 三用例与 Dart 门禁 env 均为加强。
 ## 新发现
 
 ### RV18-TLS-01Android production 验签仍 opt-in，缺省可交付 debug 签名（M-9；后续已修）
+**【2026-12-29 复核已完成】** 已修（提交 `c893c849b` / `248557e89` / `4294a2d76` 等；见 `residual-recheck-2026-12-24.md`）。
 - 位置：`installer/release.py:155`（`--signature-mode` 缺省 None）、
 `installer/packkit/android/release_plan.py:212,223-234`
 - 证据：本轮只让 production 模式内验签失败/工具缺失/debug 签名 fail-closed；
@@ -42,6 +43,7 @@ APK/AAB 送进交付目录。
   仍 warn-only（2026-12-04 裁定），如要「缺省即强制」需另立政策变更。
 
 ### RV18-TLS-02rc=2 跳过语义仍可吞真实失败，且 CI/verify 未启用 strict（M-11；后续已修）
+**【2026-12-29 复核已完成】** 已修（提交 `c893c849b` / `248557e89` / `4294a2d76` 等；见 `residual-recheck-2026-12-24.md`）。
 - 位置（历史）：`test/runner.py` rc==2→SKIP、
 `test/smoke/smoke_asrc_safety.py`（worker 任意异常曾 return 2）、
 `.github/workflows/ci.yml:133`（`runner.py --smoke` 无 strict）、
@@ -52,6 +54,7 @@ APK/AAB 送进交付目录。
 `AURADSP_SMOKE_STRICT`）仍为发布门可选，CI 未默认启用。
 
 ### RV18-TLS-03smoke_apo_param_layout 精确计数改下界，槽数/版本/偏移回退不再被发现
+**【2026-12-29 复核已完成】** 已修（提交 `c893c849b` / `248557e89` / `4294a2d76` 等；见 `residual-recheck-2026-12-24.md`）。
 - 位置：`test/smoke/smoke_apo_param_layout.py:205`（count>=400）、
 `:224`（ver>=13）、偏移仅双侧相等
 - 证据：原钉 345/v8/29156 精确值，现 417 槽/v21 也只验下界；生成物
@@ -62,6 +65,7 @@ APK/AAB 送进交付目录。
 或直接调生成器 --check 并以 rc 判红。
 
 ### RV18-TLS-04push_via_api 把任意 gh 失败当分支不存在（L-14；后续已修）
+**【2026-12-29 复核已完成】** 已修（提交 `c893c849b` / `248557e89` / `4294a2d76` 等；见 `residual-recheck-2026-12-24.md`）。
 - 位置：`tools/build/push_via_api.py:122-129,268-272`
 - 证据：`except CalledProcessError` 不分 404/401/限流/网络，一律以
 main 为基线走创建 ref 路径；POST refs 的 422 仍未捕获。401 时会
@@ -70,6 +74,7 @@ main 为基线走创建 ref 路径；POST refs 的 422 仍未捕获。401 时会
   异常；POST/PATCH ref 失败打印 `gh_error_text` 后返回 1。
 
 ### RV18-TLS-05gate 单目标仍可写盘；gate 全跳过返回 0
+**【2026-12-29 复核已完成】** 已修（提交 `c893c849b` / `248557e89` / `4294a2d76` 等；见 `residual-recheck-2026-12-24.md`）。
 - 位置：`tools/run.py:352-356`（单目标 `run_tool(tool, targets[1:])`
 不注入 check_args）、`:317-346`（members 全因缺前置跳过时
 results 为空、failed 为空 → return 0）
@@ -80,6 +85,7 @@ return 0（:319-321）。
 返回 2 与 smoke 口径对齐。
 
 ### RV18-TLS-06gen_apo_param_layout 版本注释与常量脱节
+**【2026-12-29 复核已完成】** 已修（提交 `c893c849b` / `248557e89` / `4294a2d76` 等；见 `residual-recheck-2026-12-24.md`）。
 - 位置：`tools/gen/gen_apo_param_layout.py:143-155`
 - 证据：注释最高写到 v20（deesser.channels），常量已 21（band knee
 追加未登记版本注释）。三方实际版本一致（21），仅登记缺口；

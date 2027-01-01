@@ -242,6 +242,10 @@ STDMETHODIMP CAuraApo::LockForProcess(UINT32 numIn, APO_CONNECTION_DESCRIPTOR** 
     channels_ = wf->nChannels ? wf->nChannels : 2;
     rate_ = wf->nSamplesPerSec ? wf->nSamplesPerSec : 48000;
     blockAlign_ = wf->nBlockAlign ? wf->nBlockAlign : (channels_ * sizeof(float));
+    channel_mask_ = 0;
+    if (wf->wFormatTag == WAVE_FORMAT_EXTENSIBLE && wf->cbSize >= 22) {
+        channel_mask_ = ((const WAVEFORMATEXTENSIBLE*)wf)->dwChannelMask;
+    }
     locked_ = true;
     OpenHeartbeat();
     // 真处理尝试（设计 P2）：失败静默——本实例保持透传。
@@ -252,6 +256,7 @@ STDMETHODIMP CAuraApo::LockForProcess(UINT32 numIn, APO_CONNECTION_DESCRIPTOR** 
     ep.mode = ep_mode_;
     ep.fillValid = ep_fill_valid_;
     ep.fill = ep_fill_;
+    ep.channelMask = channel_mask_;
     if (engine_) engine_->TryStart(rate_, channels_, ep);
     return S_OK;
 }

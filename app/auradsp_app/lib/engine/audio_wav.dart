@@ -31,7 +31,7 @@ DecodedWav? decodeWavFile(
   if (bytes.length < 44) return null;
   if (bytes[0] != 0x52 || bytes[1] != 0x49) return null; // "RI"
   var off = 12; // 跳过 RIFF size + WAVE
-  int fmtTag = 0, ch = 0, rate = 0, bits = 0;
+  int fmtTag = 0, ch = 0, rate = 0, bits = 0, channelMask = 0;
   int dataOff = -1, dataLen = 0;
   while (off + 8 <= bytes.length) {
     final id = String.fromCharCodes(bytes.sublist(off, off + 4));
@@ -44,7 +44,9 @@ DecodedWav? decodeWavFile(
       rate = bd.getUint32(off + 12, Endian.little);
       bits = bd.getUint16(off + 8 + 14, Endian.little);
       if (fmtTag == 0xFFFE && sz >= 40) {
+        // WAVEFORMATEXTENSIBLE：dwChannelMask @ 偏移 20；
         // SubFormat 首个 DWORD 即 subtype 序号（PCM=1/FLOAT=3）
+        channelMask = bd.getUint32(off + 8 + 20, Endian.little);
         fmtTag = bd.getUint32(off + 8 + 24, Endian.little);
       }
     } else if (id == 'data') {
@@ -71,9 +73,24 @@ DecodedWav? decodeWavFile(
   if (frames <= 0) return null;
   final out = Float32List(frames * outCh);
   const scale = 1.0 / 2147483648.0;
-  // 通道采样读取（Phase 2 前：仅取 c%ch，前两声道直读，多声道静默丢弃）。
+  // WAV 声道掩码归一：文件按 Windows 掩码位序存放，引擎/下游按
+  // channel_map.h 规范序（6/8 宽 BL/BR 与 SL/SR 位序不同，7 宽 BC
+  // 在 Windows 位序中先于 SL/SR）。建立「规范位 → 文件槽」反查表；
+  // 普通 PCM（无掩码）按宽度取规范掩码，同样完成归一。
+  List<int>? canonSlot;
+  if (ch >= 1 && ch <= 8) {
+    final winToEng = chmapMaskWinToEng(ch, channelMask);
+    if (winToEng != null) {
+      canonSlot = List<int>.filled(ch, 0);
+      for (var i = 0; i < ch; i++) {
+        canonSlot[winToEng[i]] = i;
+      }
+    }
+  }
+  // 通道采样读取：c 为规范序声道号。
   double rd(int f, int c) {
-    final base = dataOff + f * ch * (bits ~/ 8) + c * (bits ~/ 8);
+    final slot = canonSlot != null ? canonSlot[c] : c;
+    final base = dataOff + f * ch * (bits ~/ 8) + slot * (bits ~/ 8);
     switch (bits) {
       case 16:
         return bd.getInt16(base, Endian.little) / 32768.0;

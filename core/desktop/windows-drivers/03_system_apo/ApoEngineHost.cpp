@@ -458,13 +458,15 @@ bool ApoEngineHost::TryStart(UINT32 rate, UINT32 streamChannels,
 
 bool ApoEngineHost::TryStartInner(UINT32 rate, UINT32 streamChannels,
                                   const EndpointContext& ep) {
+    const UINT32 wantStreamCh = streamChannels ? streamChannels : 2;
+    const UINT32 wantMask = chmap_mask_normalize(wantStreamCh, ep.channelMask);
     if (active_.load()) {
         // 全面复审 S4（APO-8）：已活跃时此前无条件 return true——
         // 同实例被以新格式（率/声道）重新 Lock 时，引擎仍按旧
         // 几何运行、telemetry 却报新几何。几何相符才短路返回；
         // 不符先停旧引擎、落入下方按新几何完整重建。
         if (rate_ == rate &&
-            streamCh_ == (streamChannels ? streamChannels : 2)) {
+            streamCh_ == wantStreamCh && streamMask_ == wantMask) {
             // ENG-03 阶段2：同几何重 Lock = 新流边界（切歌/新会话），
             // 通知引擎清粘滞状态（矩阵上混粘滞等），不清逐声道 DSP
             // 状态。可选符号缺失/引擎不在位/已闩锁故障时跳过，短路
@@ -495,7 +497,21 @@ bool ApoEngineHost::TryStartInner(UINT32 rate, UINT32 streamChannels,
     appliedEpMode_ = -1;
     appliedEpFill_ = -1;
     rate_ = rate;
-    streamCh_ = streamChannels ? streamChannels : 2;
+    streamCh_ = wantStreamCh;
+    streamMask_ = wantMask;
+    streamPermute_ = false;
+    for (int i = 0; i < 8; ++i) streamWinToEng_[i] = i;
+    if (streamMask_ != 0 &&
+        chmap_mask_win_to_eng((int)streamCh_, streamMask_, streamWinToEng_)) {
+        for (UINT32 i = 0; i < streamCh_ && i < 8; ++i) {
+            if (streamWinToEng_[i] != (int)i) {
+                streamPermute_ = true;
+                break;
+            }
+        }
+    } else {
+        for (int i = 0; i < 8; ++i) streamWinToEng_[i] = i;
+    }
     // 声道决议（D8）：引擎只认 {2,4,6,8}。
     if (streamCh_ == 2 || streamCh_ == 4 || streamCh_ == 6 || streamCh_ == 8) {
         engCh_ = streamCh_;
@@ -628,6 +644,14 @@ bool ApoEngineHost::TryStartInner(UINT32 rate, UINT32 streamChannels,
     const UINT32 scratchCh = streamCh_ > 8 ? streamCh_ : 8;
     inBuf_ = new float[(size_t)kMaxBlock * scratchCh];
     outBuf_ = new float[(size_t)kMaxBlock * scratchCh];
+    delete[] maskInBuf_;
+    maskInBuf_ = nullptr;
+    delete[] maskOutBuf_;
+    maskOutBuf_ = nullptr;
+    if (streamPermute_) {
+        maskInBuf_ = new float[(size_t)kMaxBlock * streamCh_];
+        maskOutBuf_ = new float[(size_t)kMaxBlock * streamCh_];
+    }
 
     // telemetry 座位信息（App 面板/读者据此判定引擎在位）。
     tele_->ownerPid = GetCurrentProcessId();
@@ -744,6 +768,11 @@ void ApoEngineHost::ReleaseResources() {
     inBuf_ = nullptr;
     delete[] outBuf_;
     outBuf_ = nullptr;
+    delete[] maskInBuf_;
+    maskInBuf_ = nullptr;
+    delete[] maskOutBuf_;
+    maskOutBuf_ = nullptr;
+    streamPermute_ = false;
     if (tele_) {
 #ifdef AURADSP_APO_PLUGIN_TRUSTED_TEST_ONLY
         // Trusted regression evidence for the host's own cleanup path. This is
@@ -874,8 +903,20 @@ bool ApoEngineHost::ProcessBlockWithGeometry(const float* src, float* dst,
     while (done < frames) {
         UINT32 n = frames - done;
         if (n > (UINT32)kMaxBlock) n = (UINT32)kMaxBlock;
-        const float* s = src + (size_t)done * strm;
-        float* d = dst + (size_t)done * strm;
+        const float* sRaw = src + (size_t)done * strm;
+        float* dRaw = dst + (size_t)done * strm;
+        const float* s = sRaw;
+        if (streamPermute_ && maskInBuf_) {
+            for (UINT32 f = 0; f < n; ++f) {
+                const float* sp = sRaw + (size_t)f * strm;
+                float* dp = maskInBuf_ + (size_t)f * strm;
+                for (UINT32 i = 0; i < strm; ++i) {
+                    dp[streamWinToEng_[i]] = sp[i];
+                }
+            }
+            s = maskInBuf_;
+        }
+        float* d = (streamPermute_ && maskOutBuf_) ? maskOutBuf_ : dRaw;
         auradsp_status status = AURADSP_OK;
         if (eng == strm) {
             status = fnProcessGeometry_(engine_, s, d, (int)n, &geometry);
@@ -918,6 +959,15 @@ bool ApoEngineHost::ProcessBlockWithGeometry(const float* src, float* dst,
             }
         }
         if (status != AURADSP_OK) return false;
+        if (d != dRaw) {
+            for (UINT32 f = 0; f < n; ++f) {
+                const float* sp = d + (size_t)f * strm;
+                float* dp = dRaw + (size_t)f * strm;
+                for (UINT32 i = 0; i < strm; ++i) {
+                    dp[i] = sp[streamWinToEng_[i]];
+                }
+            }
+        }
         done += n;
     }
     return true;

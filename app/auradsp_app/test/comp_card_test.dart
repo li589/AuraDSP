@@ -1,9 +1,7 @@
 import 'package:auradsp_app/core/design.dart';
 import 'package:auradsp_app/core/state.dart';
 import 'package:auradsp_app/core/theme.dart';
-import 'package:auradsp_app/core/ui_helpers.dart';
 import 'package:auradsp_app/features/effects_page.dart';
-import 'package:auradsp_app/ui/widgets.dart' show AuraChoiceChip;
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
@@ -52,21 +50,17 @@ void main() {
     expect(find.byKey(const ValueKey('param.comp.sc_hpf')), findsOneWidget);
   });
 
-  testWidgets('Android: true-multiband is gated off with a stated reason', (
+  testWidgets('Android 系统全局：不显示模式选择器，按经典单段呈现', (
     tester,
   ) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     final model = AppModel(testing: true);
     addTearDown(model.dispose);
-    // APP-35（2026-12-20）：此前断言 `find.text(compMultibandUnsupported)`
-    // findsNothing——说明文案在 InfoBadge 的提示串里，从来不是独立 Text，
-    // 断言恒真。现在分别钉住「门控生效」「选择器禁用」「原因可见」。
-    // 模型侧置成分频（会话恢复可能带来）：卡片仍必须按经典模式呈现。
+    model.audioMode = 'system_fx';
     model.setCompMultiband(true);
     await tester.pumpWidget(_compApp(model));
     await tester.pumpAndSettle();
-    expect(model.compMultiband, isTrue, reason: '前提：模型侧处于分频');
 
     // 门控：全局参数照常显示，分频段编辑器不出现
     expect(find.byKey(const ValueKey('param.comp.threshold')), findsOneWidget);
@@ -78,19 +72,10 @@ void main() {
       findsNothing,
     );
 
-    // 禁用态：模式选择器不可切换，选中态停在「经典」
-    final selector = tester.widget<SegmentedButton<bool>>(
-      find.byKey(const ValueKey('compModeSelector')),
-    );
-    expect(selector.onSelectionChanged, isNull,
-        reason: 'Android 上模式选择器必须禁用');
-    expect(selector.selected, {false});
-
-    // 原因：模式提示里写明为什么
-    final info = tester.widget<InfoBadge>(
-      find.byKey(const ValueKey('compModeInfo')),
-    );
-    expect(info.message, contains(_en(tester).compMultibandUnsupported));
+    // A-02：系统全局开启时压缩器直接不显示模式标签/选择器
+    expect(find.byKey(const ValueKey('compModeSelector')), findsNothing);
+    expect(find.byKey(const ValueKey('compModeInfo')), findsNothing);
+    expect(find.text(_en(tester).compSystemFxPartialHint), findsOneWidget);
   });
 
   testWidgets('crossover mode exposes 1-7 tabs and per-band group controls', (
@@ -158,22 +143,76 @@ void main() {
     );
   });
 
-  testWidgets('Android: 平台门控下分频态可显式退出（不锁死）', (tester) async {
+  testWidgets('Android 系统全局：模式入口隐藏且不出现分频组', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     final model = AppModel(testing: true);
     addTearDown(model.dispose);
+    model.audioMode = 'system_fx';
     model.setCompMultiband(true);
     await tester.pumpWidget(_compApp(model));
     await tester.pumpAndSettle();
-    expect(model.compMultiband, isTrue, reason: '前提：会话/预设带入分频');
-    expect(find.byKey(const ValueKey('compMultibandReset')), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('compMultibandReset')));
+    expect(find.byKey(const ValueKey('compModeSelector')), findsNothing);
+    expect(find.byKey(const ValueKey('compMultibandReset')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('effect.comp.advanced')));
     await tester.pumpAndSettle();
-    expect(model.compMultiband, isFalse);
+    expect(find.byKey(const ValueKey('compBandGroup')), findsNothing);
+    expect(find.byKey(const ValueKey('compGlobalGroup')), findsOneWidget);
     expect(
       find.byKey(const ValueKey('param.comp.band1.threshold')),
       findsNothing,
+    );
+  });
+
+  testWidgets('Android Rootless/Root 可切换到分频模式（仅系统全局门控）', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(360, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    for (final mode in ['rootless', 'rootless_shizuku', 'root', 'root_enhanced']) {
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      model.audioMode = mode;
+      await tester.pumpWidget(_compApp(model));
+      await tester.pumpAndSettle();
+      final selector = tester.widget<SegmentedButton<bool>>(
+        find.byKey(const ValueKey('compModeSelector')),
+      );
+      expect(selector.onSelectionChanged, isNotNull,
+          reason: '$mode 下模式选择器必须可用');
+      await tester.tap(find.text('Crossover'));
+      await tester.pumpAndSettle();
+      expect(model.compMultiband, isTrue, reason: '$mode 必须能切到分频');
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('Android 360 中文：模式标签与选择器同一行', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(360, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final model = AppModel(testing: true);
+    addTearDown(model.dispose);
+    await tester.pumpWidget(_compApp(model, locale: const Locale('zh')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final l = AppLocalizations.of(
+      tester.element(find.byKey(const ValueKey('effect.card.comp'))),
+    )!;
+    final labelRect = tester.getRect(find.text(l.compMode));
+    final selectorRect =
+        tester.getRect(find.byKey(const ValueKey('compModeSelector')));
+    expect(
+      (labelRect.center.dy - selectorRect.center.dy).abs(),
+      lessThan(4),
+      reason: '模式标签与选择器应在同一行',
     );
   });
 
@@ -507,7 +546,7 @@ void main() {
       reason: '声道路由分段必须贴嵌套路由卡片内容右缘',
     );
   });
-  testWidgets('RV22-APP-33 sysFx + 分频模式：分频组整体禁用', (tester) async {
+  testWidgets('RV22-APP-33 sysFx 下隐藏模式与分频组，只保留经典单段', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     tester.view.physicalSize = const Size(1280, 3000);
@@ -520,51 +559,32 @@ void main() {
     model.systemFxAttached = true;
     await tester.pumpWidget(_compApp(model));
     await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('compModeSelector')), findsNothing);
     await tester.tap(find.byKey(const ValueKey('effect.comp.advanced')));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('compBandGroup')), findsOneWidget);
-    // 频段页签不可切换
+    expect(find.byKey(const ValueKey('compBandGroup')), findsNothing);
+    expect(find.byKey(const ValueKey('compBandTab2')), findsNothing);
+    expect(find.byKey(const ValueKey('compGlobalGroup')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('param.comp.band1.threshold')),
+      findsNothing,
+    );
     expect(
       tester
-          .widget<ChoiceChip>(find.byKey(const ValueKey('compBandTab2')))
-          .onSelected,
-      isNull,
-      reason: 'sysFx 下分频页签必须禁用',
+          .widget<ValueSlider>(
+            find.descendant(
+              of: find.ancestor(
+                of: find.byKey(const ValueKey('param.comp.threshold')),
+                matching: find.byType(ParamSlider),
+              ),
+              matching: find.byType(ValueSlider),
+            ),
+          )
+          .enabled,
+      isTrue,
+      reason: '系统全局下经典压限参数仍可编辑',
     );
-    // solo/mute 不可点
-    for (final key in ['comp.band1.solo', 'comp.band1.mute']) {
-      expect(
-        tester.widget<AuraChoiceChip>(find.byKey(ValueKey(key))).onTap,
-        isNull,
-        reason: 'sysFx 下 $key 必须禁用',
-      );
-    }
-    // 逐段滑块 + 频率滑块禁用
-    for (final id in [
-      'param.comp.band1.threshold',
-      'param.comp.band1.ratio',
-      'param.comp.band1.knee',
-      'param.comp.band1.attack',
-      'param.comp.band1.release',
-      'param.comp.freq1',
-    ]) {
-      final slider = tester.widget<ParamSlider>(
-        find.ancestor(
-          of: find.byKey(ValueKey(id)),
-          matching: find.byType(ParamSlider),
-        ),
-      );
-      expect(slider.enabled, isFalse, reason: 'sysFx 下 $id 必须禁用');
-    }
-    // 逐段 enable 开关禁用
-    final bandSwitch = tester.widget<ParamSwitch>(
-      find.descendant(
-        of: find.byKey(const ValueKey('compBandGroup')),
-        matching: find.byType(ParamSwitch),
-      ),
-    );
-    expect(bandSwitch.enabled, isFalse, reason: 'sysFx 下逐段开关必须禁用');
   });
   testWidgets('RV22-APP-42：320/360 窄屏 en/ja 频段页签不溢出', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;

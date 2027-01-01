@@ -114,6 +114,7 @@ extension StateEvents on AppModel {
       case 'vbstatus': _onBackendStatus(raw); break;
       case 'asiostatus': _onBackendStatus(raw); break;
       case 'capturestatus': _onBackendStatus(raw); break;
+      case 'outputInfo': _onBackendStatus(raw); break;
       case 'vaiostatus': _onBackendStatus(raw); break;
       case 'vaiodetect': _onBackendStatus(raw); break;
       case 'asiodrivers': _onBackendStatus(raw); break;
@@ -665,6 +666,7 @@ extension StateEvents on AppModel {
           raw['deviceRate'] as int,
           raw['deviceCh'] as int,
           raw['bufferFrames'] as int,
+          engineRate: (raw['engineRate'] as num?)?.toInt(),
         );
         // 协商采样率可能与请求值不同：EQ 网格必须按实际引擎采样率重建，
         // 否则曲线、响应和生产链使用三套不同的频率假设。
@@ -691,7 +693,11 @@ extension StateEvents on AppModel {
         }
         // 持久化的是 VB 模式：就绪后自动进桥（与用户上次状态一致）。
         if (audioMode == 'vbcallback') {
-          _sendVizProducerCommand({'cmd': 'vbmode', 'on': true});
+          _sendVizProducerCommand({
+            'cmd': 'vbmode',
+            'on': true,
+            'channels': _vbDesiredChannels(),
+          });
         }
         // 插件级预设数据：厂商表 + 编辑器隔离名单（引擎跳过 removed()），
         // 就绪后加载并下发 close 名单；同时检查上一进程崩溃日志做自动登记。
@@ -857,6 +863,10 @@ extension StateEvents on AppModel {
           fileChannels = (raw['srcCh'] as int).clamp(1, 8);
         }
         _notifyUi();
+        // 测试源停止后恢复被让位的捕获链（2026-12-29 owner 第一批反馈）。
+        if (!playing && sourceKind.isEmpty) {
+          restoreCaptureChainAfterSource();
+        }
       case 'sourceStartFailed':
         // 只回滚仍属于该请求的乐观状态。用户已切到新源/停止时，
         // 旧请求失败既不能清 sourceKind，也不能改 playing。
@@ -866,6 +876,7 @@ extension StateEvents on AppModel {
         sourcePaused = false;
         sourcePosRatio = (raw['ratio'] as num?)?.toDouble() ?? 0;
         _notifyUi();
+        restoreCaptureChainAfterSource();
       case 'sourcepos':
         // 测试源位置回执（第四十四轮 S4）：驱动文件进度条与
         // 暂停态呈现（本地真游标/桥墙钟估算，isolate 侧节流）。
@@ -1006,10 +1017,10 @@ void _onBackendStatus(Map raw) {
         asioInfo = Map<String, dynamic>.from(raw);
         final dawCh = (raw['dawCh'] as num?)?.toInt() ?? 0;
         final telemetryVersion = (raw['version'] as num?)?.toInt() ?? 0;
-        final requestSeq = telemetryVersion == 4
+        final requestSeq = telemetryVersion >= 4
             ? (raw['requestSeq'] as num?)?.toInt()
             : null;
-        final writerPid = telemetryVersion == 4
+        final writerPid = telemetryVersion >= 4
             ? (raw['writerPid'] as num?)?.toInt()
             : null;
         _observeAsioVirtualTelemetry(
@@ -1075,6 +1086,25 @@ void _onBackendStatus(Map raw) {
         }
         hbTick.value++;
         if (wasA != asioActive) _notifyUi();
+      case 'outputInfo':
+        final devRate = (raw['deviceRate'] as num?)?.toInt() ?? 0;
+        final devCh = (raw['deviceCh'] as num?)?.toInt() ?? 0;
+        final bufFrames = (raw['bufferFrames'] as num?)?.toInt() ?? 0;
+        final cur = info;
+        final engRate = (raw['engineRate'] as num?)?.toInt() ??
+            cur?.engineRate ??
+            devRate;
+        info = EngineInfo(
+          cur?.abi ?? 0,
+          cur?.version ?? '',
+          devRate,
+          devCh,
+          bufFrames,
+          engineRate: engRate,
+        );
+        pathLatencyMs = deviceBufferLatencyMs;
+        if (devRate > 0) wasapiError = '';
+        _notifyUi();
       case 'capturestatus':
         final wasCap = captureActive;
         captureActive = (raw['active'] as bool?) ?? false;
@@ -1095,8 +1125,30 @@ void _onBackendStatus(Map raw) {
         if (wasCap != captureActive) _notifyUi();
       case 'vaiostatus':
         final wasV = vaioActive;
+        final prevVaioSr = (vaioInfo['sr'] as num?)?.toInt() ?? 0;
         vaioActive = (raw['running'] as bool?) ?? false;
         vaioInfo = Map<String, dynamic>.from(raw);
+        final newVaioSr = (raw['sr'] as num?)?.toInt() ?? 0;
+        final vaioOutCh = (raw['outCh'] as num?)?.toInt() ?? 0;
+        if (vaioActive && newVaioSr > 0 && newVaioSr != prevVaioSr) {
+          final cur = info;
+          info = EngineInfo(
+            cur?.abi ?? 0,
+            cur?.version ?? '',
+            newVaioSr,
+            vaioOutCh > 0 ? vaioOutCh : (cur?.deviceCh ?? 0),
+            cur?.bufferFrames ?? 0,
+            engineRate: newVaioSr,
+          );
+          _rebuildEqGridForSampleRate(notify: false);
+          pathLatencyMs = deviceBufferLatencyMs;
+          _notifyUi();
+        }
+        // WIN-41（2026-12-28）：解析桥的端点回落状态；回落时底部
+        // 提示一次（按请求/实际/原因去重），实际端点仍以桥为准。
+        vaioEndpointFallback = raw['fallback'] == true;
+        vaioRequestedEndpoint = (raw['requestedEndpoint'] as String?) ?? '';
+        vaioFallbackReason = (raw['fallbackReason'] as String?) ?? '';
         // 全面复审 S1（VAIO-5）：起桥失败/泵端点死亡此前只落面板
         // note 行，不在面板就无感——与 capturestatus 的通知口径对
         // 齐：未运行且 note 非空（桥 note 恒为失败形字符串，干净
@@ -1120,6 +1172,23 @@ void _onBackendStatus(Map raw) {
           }
         } else if (vaioActive) {
           lastVaioFailNote = '';
+          if (vaioEndpointFallback) {
+            final actual = (raw['outputEndpoint'] as String?) ?? '';
+            final key =
+                '$vaioRequestedEndpoint|$actual|$vaioFallbackReason';
+            if (key != lastVaioFallbackKey) {
+              lastVaioFallbackKey = key;
+              postNotice(
+                l10n.noticeVaioEndpointFallback(
+                    vaioRequestedEndpoint, actual),
+                level: NoticeLevel.warning,
+              );
+            }
+          } else {
+            lastVaioFallbackKey = '';
+          }
+        } else {
+          lastVaioFallbackKey = '';
         }
         // APP1-22：自动档桥宽不回写 channelsCount 手动镜像
         // （定案：手动镜像保持用户上次手动值，切回手动按它恢复；
@@ -1146,6 +1215,7 @@ void _onBackendStatus(Map raw) {
           sync: true,
         );
         vaioDetectInfo = Map<String, dynamic>.from(raw);
+        _reconcileVaioRebootPending(vaioDetectInfo);
         deviceScanInFlight = false; // S4：本轮枚举已回
         deviceScanDone = true;
         final waiter = vaioDetectWaiter;

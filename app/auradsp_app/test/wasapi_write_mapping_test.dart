@@ -8,6 +8,7 @@
 // 出 _writeToDevice 是顺序截断/补零、从未统一。本测试钉
 // _writeToDevice 用的逆映射（设备声道 → 引擎槽，-1 = 静音）。
 import 'package:auradsp_app/engine/audio_out/audio_out_wasapi.dart';
+import 'package:auradsp_app/engine/channel_mask.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -38,6 +39,54 @@ void main() {
     test('engine wider than device falls back to truncation', () {
       expect(wasapiInverseChannelMap(8, 4), equals(<int>[0, 1, 2, 3]));
       expect(wasapiInverseChannelMap(4, 2), equals(<int>[0, 1]));
+    });
+  });
+
+  group('wasapiOutputChannelMap（按设备 dwChannelMask 输出）', () {
+    test('8ch 7.1 Surround (0x63F) 输出恒等（项目序 FL FR C LFE SL SR BL BR）', () {
+      expect(
+        wasapiOutputChannelMap(8, 8, 0x63F),
+        equals(<int>[0, 1, 2, 3, 4, 5, 6, 7]),
+      );
+    });
+
+    test('8ch 7.1 Wide (0xFF) 把 SL/SR 放到 FLC/FRC 槽', () {
+      expect(
+        wasapiOutputChannelMap(8, 8, 0xFF),
+        equals(<int>[0, 1, 2, 3, 6, 7, 4, 5]),
+      );
+    });
+
+    test('6ch 5.1 back (0x3F) 与 side (0x60F) 同宽直写', () {
+      expect(
+        wasapiOutputChannelMap(6, 6, 0x3F),
+        equals(<int>[0, 1, 2, 3, 4, 5]),
+      );
+      expect(
+        wasapiOutputChannelMap(6, 6, 0x60F),
+        equals(<int>[0, 1, 2, 3, 4, 5]),
+      );
+    });
+
+    test('4ch Quad 到 8ch 7.1 Surround 落 BL/BR 槽（6/7）', () {
+      expect(
+        wasapiOutputChannelMap(4, 8, 0x63F),
+        equals(<int>[0, 1, -1, -1, -1, -1, 2, 3]),
+      );
+    });
+
+    test('6ch 到 8ch 7.1 Surround 的 SL/SR 落侧环绕槽（4/5）', () {
+      expect(
+        wasapiOutputChannelMap(6, 8, 0x63F),
+        equals(<int>[0, 1, 2, 3, 4, 5, -1, -1]),
+      );
+    });
+
+    test('非法掩码回落规范序映射', () {
+      expect(
+        wasapiOutputChannelMap(4, 8, 0),
+        equals(<int>[0, 1, -1, -1, -1, -1, 2, 3]),
+      );
     });
   });
 }

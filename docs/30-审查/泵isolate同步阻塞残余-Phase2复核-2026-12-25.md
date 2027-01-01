@@ -3,7 +3,7 @@
 > 日期：2026-12-25
 > 复核范围：Phase 2a（`735d272f`）、Phase 2b（`baa6edd8`）、Phase 2c
 > （`f86c7cdb`）及复核修复（`0b1d6a7d`）。
-> 依据：[Phase 2 实施记录](../20-执行/泵isolate同步阻塞残余-Phase2实施-2026-12-25.md)、
+> 依据：[Phase 2 实施记录](../90-归档/20-执行/泵isolate同步阻塞残余-Phase2实施-2026-12-25.md)、
 > [泵 isolate 同步阻塞残余立项](../10-架构/泵isolate同步阻塞残余-立项-2026-12-25.md)。
 
 ## 1. 复核结论
@@ -48,7 +48,7 @@ Phase 2 复核发现 1 个高危（异步重建窗口泵可能拿到已释放的
   - 2026-12-25 补记：`e615d4a4` 已将 `source` 接管的 `windowsCapture.detach`
     纳入 `runModeOp`（`yieldCaptureToLocalSource`），并在文件解码提交新源前
     再次让位、重查 `reqId != sourceRequestId`，见
-    [Phase 3 实施记录](../20-执行/泵isolate同步阻塞残余-Phase3实施-2026-12-25.md) §3.5。
+    [Phase 3 实施记录](../90-归档/20-执行/泵isolate同步阻塞残余-Phase3实施-2026-12-25.md) §3.5。
 
 ### 2.3 中危：Linux 模式/状态 PA 操作交错
 
@@ -90,7 +90,7 @@ Phase 2 复核发现 1 个高危（异步重建窗口泵可能拿到已释放的
   `Initialize`/`GetMixFormat` 长时间阻塞，会阻塞后续控制请求（泵仍运行）。
   本轮未加超时或独立 WASAPI worker。
   - 2026-12-25 补记：Phase 3（`3718426d`）已拆专用 `WasapiComWorker` 并加
-    8 s 超时/放弃重启，见 [Phase 3 实施记录](../20-执行/泵isolate同步阻塞残余-Phase3实施-2026-12-25.md)。
+    8 s 超时/放弃重启，见 [Phase 3 实施记录](../90-归档/20-执行/泵isolate同步阻塞残余-Phase3实施-2026-12-25.md)。
 - **Linux 探针 worker 超时**：`LinuxProbeWorker._request` 超时只返回错误，
   不重启 worker；若 PA 探测挂死，后续请求会排队并超时（音频 isolate 不阻塞，
   状态回退缓存）。未做 worker 重启/PA 上下文清理。

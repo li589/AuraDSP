@@ -22,7 +22,7 @@ import 'theme.dart';
 enum _Page { welcome, options, progress, finish, error, uninstallConfirm }
 
 typedef InstalledInfoReader = Future<InstalledInfo?> Function();
-typedef ElevationRequester = Future<bool> Function({
+typedef ElevationRequester = Future<int?> Function({
   required bool autoStart,
   required bool autoUninstall,
 });
@@ -57,6 +57,7 @@ class SetupShell extends StatefulWidget {
     this.targetInspector,
     this.existingAppChecker,
     this.protectedSessionValidator,
+    this.exitHandler,
   });
   final SetupArgs args;
   final WizardManifest wizard;
@@ -67,6 +68,7 @@ class SetupShell extends StatefulWidget {
   final InstallTargetInspector? targetInspector;
   final bool Function(String dir)? existingAppChecker;
   final void Function()? protectedSessionValidator;
+  final void Function(int code)? exitHandler;
 
   @override
   State<SetupShell> createState() => _SetupShellState();
@@ -118,8 +120,11 @@ class _SetupShellState extends State<SetupShell> {
       _loadUninstallManifest();
       if (widget.args.autoUninstall || widget.args.silent) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && _uninstallManifest != null) {
+          if (!mounted) return;
+          if (_uninstallManifest != null) {
             _maybeElevateThenUninstall();
+          } else if (_silentMode) {
+            _exitSilent(kExitFailure);
           }
         });
       }
@@ -140,6 +145,9 @@ class _SetupShellState extends State<SetupShell> {
 
   bool _isElevated() => widget.elevatedChecker?.call() ?? isElevated();
 
+  /// 静默/自动续跑口径：这些路径没有用户可关的错误页，必须带码退出。
+  bool get _silentMode => widget.args.silentLike;
+
   void _validateProtectedSession() {
     final validator = widget.protectedSessionValidator;
     if (validator != null) {
@@ -150,6 +158,11 @@ class _SetupShellState extends State<SetupShell> {
   }
 
   void _showError(Object error) {
+    if (_silentMode) {
+      _result = EngineResult(ok: false, error: '$error');
+      _exitSilent(kExitFailure);
+      return;
+    }
     if (!mounted) return;
     setState(() {
       _result = EngineResult(ok: false, error: '$error');
@@ -273,7 +286,15 @@ class _SetupShellState extends State<SetupShell> {
     });
   }
 
-  void _showTargetAccessError(InstallTargetAccess access) {
+  void _showTargetAccessError(
+    InstallTargetAccess access, {
+    int silentExitCode = kExitFailure,
+  }) {
+    if (_silentMode) {
+      _result = EngineResult(ok: false, error: access.message);
+      _exitSilent(silentExitCode);
+      return;
+    }
     if (!mounted) return;
     setState(() {
       _result = EngineResult(ok: false, error: access.message);
@@ -328,7 +349,7 @@ class _SetupShellState extends State<SetupShell> {
       inspector: widget.targetInspector,
     );
     if (!access.ok) {
-      _showTargetAccessError(access);
+      _showTargetAccessError(access, silentExitCode: kExitElevationRequired);
       return false;
     }
     await _runInstall(skipPrivilegedSteps: true);
@@ -456,7 +477,11 @@ class _SetupShellState extends State<SetupShell> {
 
   Future<void> _startSilent() async {
     if (widget.args.mode == SetupMode.uninstall) {
-      if (_uninstallManifest != null) _maybeElevateThenUninstall();
+      if (_uninstallManifest != null) {
+        await _maybeElevateThenUninstall();
+      } else {
+        _exitSilent(kExitFailure);
+      }
     } else {
       _commitDir();
       _options.closeRunningApps = true;
@@ -468,9 +493,8 @@ class _SetupShellState extends State<SetupShell> {
       widget.engineFactory?.call() ??
       InstallEngine(args: widget.args, wizard: widget.wizard);
 
-  /// 提权协议：写状态 → 请求 UAC → 成功则让新进程带 --auto-start /
-  /// --auto-uninstall 自动继续；失败由调用方按权限预检结果降级。
-  Future<bool> _requestElevation({
+  /// 写提权续跑状态并拼出提权命令行参数（交互与静默等待共用）。
+  Future<String> _buildElevationParams({
     required bool autoStart,
     required bool autoUninstall,
   }) async {
@@ -504,13 +528,42 @@ class _SetupShellState extends State<SetupShell> {
       params.write(' --auto-uninstall --mode uninstall');
       params.write(_keepData ? ' --keep-data' : ' --no-keep-data');
     }
-    return relaunchElevated(setupExe, params.toString());
+    // 只传播显式静默：交互提权续跑必须继续显示完成页/错误页。
+    if (widget.args.silent) params.write(' --silent');
+    return params.toString();
+  }
+
+  /// 提权协议：写状态 → 请求 UAC → 成功则让新进程带 --auto-start /
+  /// --auto-uninstall 自动继续；失败由调用方按权限预检结果降级。
+  /// 交互模式不等待子进程，成功返回 0；失败返回 null。
+  Future<int?> _requestElevation({
+    required bool autoStart,
+    required bool autoUninstall,
+  }) async {
+    final params = await _buildElevationParams(
+      autoStart: autoStart,
+      autoUninstall: autoUninstall,
+    );
+    return relaunchElevated(widget.args.setupExe!, params) ? 0 : null;
+  }
+
+  /// 静默/自动续跑：等待提权子进程结束并返回其退出码；UAC 取消/启动失败
+  /// 返回 null（由调用方按降级或需提权退出码处理）。
+  Future<int?> _requestElevationAndWait({
+    required bool autoStart,
+    required bool autoUninstall,
+  }) async {
+    final params = await _buildElevationParams(
+      autoStart: autoStart,
+      autoUninstall: autoUninstall,
+    );
+    return relaunchElevatedAndWait(widget.args.setupExe!, params);
   }
 
   /// ShellExecute 是同步 FFI：先把「等待授权」层渲染出来再调用，
   /// 否则 UAC 弹窗期间 UI isolate 被阻塞，界面看起来就是卡在进度页。
   Future<void> _showElevationWait() async {
-    if (!mounted) return;
+    if (!mounted || _silentMode) return;
     setState(() => _awaitingElevation = true);
     await Future<void>.delayed(const Duration(milliseconds: 80));
   }
@@ -518,7 +571,7 @@ class _SetupShellState extends State<SetupShell> {
   Future<void> _exitAfterElevation() async {
     // session 目录要留给提权后的新进程（resume_options.json / payload.zip），
     // 不能走 _closeWindow() 的延迟清理；直接退出进程。
-    exit(0);
+    (widget.exitHandler ?? exit)(kExitSuccess);
   }
 
   Future<String> _elevationDeniedDialog({required bool uninstall}) async {
@@ -554,7 +607,11 @@ class _SetupShellState extends State<SetupShell> {
       _validateProtectedSession();
       _commitDir();
       await _refreshPlanForTarget();
-      if (!mounted || (_plan?.isBlocked ?? false)) return;
+      if (!mounted) return;
+      if (_plan?.isBlocked ?? false) {
+        if (_silentMode) _exitSilent(kExitFailure);
+        return;
+      }
       final elevated = _isElevated();
       final access = await inspectInstallTarget(
         _options.installDir,
@@ -566,7 +623,12 @@ class _SetupShellState extends State<SetupShell> {
       // autoStart 仍未提权说明提权失败：不循环弹 UAC，按降级路径处理。
       if (!needsAdmin || elevated || widget.args.autoStart) {
         if (!access.ok) {
-          _showTargetAccessError(access);
+          _showTargetAccessError(
+            access,
+            silentExitCode: widget.args.autoStart && !elevated
+                ? kExitElevationRequired
+                : kExitFailure,
+          );
           return;
         }
         await _runInstall(
@@ -578,15 +640,24 @@ class _SetupShellState extends State<SetupShell> {
         return;
       }
       await _showElevationWait();
-      final ok =
+      final elevationResult =
           await (widget.elevationRequester?.call(
                 autoStart: true,
                 autoUninstall: false,
               ) ??
-              _requestElevation(autoStart: true, autoUninstall: false));
+              (_silentMode
+                  ? _requestElevationAndWait(
+                      autoStart: true,
+                      autoUninstall: false,
+                    )
+                  : _requestElevation(autoStart: true, autoUninstall: false)));
       if (!mounted) return;
-      if (ok) {
-        await _exitAfterElevation();
+      if (elevationResult != null) {
+        if (_silentMode) {
+          _exitSilent(elevationResult);
+        } else {
+          await _exitAfterElevation();
+        }
         return;
       }
       final session = widget.args.sessionDir;
@@ -626,22 +697,34 @@ class _SetupShellState extends State<SetupShell> {
   Future<void> _maybeElevateThenUninstall() async {
     try {
       _validateProtectedSession();
-      if (_uninstallManifest == null) return;
+      if (_uninstallManifest == null) {
+        if (_silentMode) _exitSilent(kExitFailure);
+        return;
+      }
       // autoUninstall 进程仍未提权 = 提权失败，降级卸载并给出警告，不再循环弹 UAC。
       if (_isElevated() || widget.args.autoUninstall) {
         await _runUninstall();
         return;
       }
       await _showElevationWait();
-      final ok =
+      final elevationResult =
           await (widget.elevationRequester?.call(
                 autoStart: false,
                 autoUninstall: true,
               ) ??
-              _requestElevation(autoStart: false, autoUninstall: true));
+              (_silentMode
+                  ? _requestElevationAndWait(
+                      autoStart: false,
+                      autoUninstall: true,
+                    )
+                  : _requestElevation(autoStart: false, autoUninstall: true)));
       if (!mounted) return;
-      if (ok) {
-        await _exitAfterElevation();
+      if (elevationResult != null) {
+        if (_silentMode) {
+          _exitSilent(elevationResult);
+        } else {
+          await _exitAfterElevation();
+        }
         return;
       }
       final session = widget.args.sessionDir;
@@ -715,7 +798,10 @@ class _SetupShellState extends State<SetupShell> {
         _result = r;
         _page = r.ok ? _Page.finish : _Page.error;
       });
-      if (widget.args.silent) await _closeWindow();
+      if (_silentMode) {
+        _exitSilent(exitCodeForResult(r));
+        return;
+      }
     } catch (e) {
       _showError(e);
     } finally {
@@ -797,7 +883,10 @@ class _SetupShellState extends State<SetupShell> {
         _result = r;
         _page = r.ok ? _Page.finish : _Page.error;
       });
-      if (widget.args.silent) await _closeWindow();
+      if (_silentMode) {
+        _exitSilent(exitCodeForResult(r));
+        return;
+      }
     } catch (e) {
       _showError(e);
     } finally {
@@ -825,18 +914,32 @@ class _SetupShellState extends State<SetupShell> {
         }
       }
       if (widget.args.mode == SetupMode.install && _openSound) {
-        await _launchExternal(systemToolPath('control'), const ['mmsys.cpl']);
+        openWindowsSoundSettings();
       }
     }
     await _closeWindow();
   }
 
   Future<void> _closeWindow() async {
+    _spawnCleanup();
+    WindowManager.instance.getCurrent()?.close();
+  }
+
+  /// 静默/自动模式统一出口（INS-51）：先挂退出后清理脚本，再带码退出。
+  void _exitSilent(int code) {
+    _spawnCleanup();
+    (widget.exitHandler ?? exit)(code);
+  }
+
+  void _spawnCleanup() {
     // 退出后清理：隐藏的 PowerShell 脚本（SW_HIDE + -WindowStyle Hidden）。
     // 绝不能用可见 cmd —— 控制台被点选进入 QuickEdit「选择」模式会挂起，
     // 用户就看到一个永远关不掉的黑窗口。脚本顺便重试删除被占用文件。
     final session = widget.args.sessionDir ?? '';
     final leftovers = _result?.leftoverPaths ?? const <String>[];
+    final removeDir = widget.args.mode == SetupMode.uninstall
+        ? _uninstallManifest?.installDir
+        : null;
     // INS-59：提权且无 session 时 leftover 不得静默丢弃。脚本正文
     // 优先走 -EncodedCommand 不落盘（提权执行用户可写 %TEMP% 里的
     // 脚本文件可被同用户进程改写）；正文过长才落盘到 session，
@@ -847,6 +950,8 @@ class _SetupShellState extends State<SetupShell> {
           session: session,
           leftovers: leftovers,
           selfDelete: false,
+          waitPid: pid,
+          removeDir: removeDir,
         );
         if (cleanupFitsEncodedCommand(body)) {
           spawnHiddenCleanupScript(body);
@@ -863,14 +968,13 @@ class _SetupShellState extends State<SetupShell> {
           // Windows PowerShell 5.1 按 ANSI 读取无 BOM 脚本，中文路径
           // 会乱码；手写 BOM + utf8 等价于 Python 的 utf-8-sig。
           script.writeAsStringSync(
-            '\uFEFF${buildCleanupScript(session: session, leftovers: leftovers)}',
+            '\uFEFF${buildCleanupScript(session: session, leftovers: leftovers, waitPid: pid, removeDir: removeDir)}',
             encoding: utf8,
           );
           spawnHiddenCleanup(script.path);
         }
       } catch (_) {}
     }
-    WindowManager.instance.getCurrent()?.close();
   }
 
   // ------------------------------------------------------------------

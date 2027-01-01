@@ -105,7 +105,11 @@ class _FakeRootEffect implements RootEffectPort {
 AppModel _rootModel(_FakeRootEffect root) {
   final model = AppModel(testing: true, rootEffect: root);
   // 直接置字段绕过平台归一（host 是 windows，Android id 会被折回）。
+  // 同步把范式钉到 platform：Windows 默认管线范式下 displayChannelCount
+  // 会走管线自动档（与 effectiveChannelCount 脱钩），与 Android 语义不符。
   model.audioMode = 'root';
+  model.config.audioMode = 'root';
+  model.config.modeCategory = AudioModes.categoryPlatform;
   model.rootEffectAttached = true;
   return model;
 }
@@ -161,6 +165,22 @@ void main() {
       expect(s.isBypassed, isTrue);
       expect(s.isProcessing, isFalse);
       expect(s.displayChannels, 6);
+    });
+
+    test('AND-17：degraded(replay_failed) 仍在处理，不算旁通', () {
+      final s = AndroidSessionState.parse(sessionStateBytes(
+        state: AndroidSessionState.stateDegraded,
+        reason: AndroidSessionState.reasonReplayFailed,
+        rate: 96000,
+        channels: 2,
+        replayFailed: 3,
+      ));
+      expect(s, isNotNull);
+      expect(s!.isDegraded, isTrue);
+      expect(s.isReplayDegraded, isTrue);
+      expect(s.isBypassed, isFalse);
+      expect(s.isProcessing, isFalse);
+      expect(s.replayFailed, 3);
     });
 
     test('代际号按 uint64 整体读：低位超过 2^31 不得错位', () {
@@ -325,6 +345,8 @@ void main() {
       final model = AppModel(testing: true);
       addTearDown(model.dispose);
       model.audioMode = 'root';
+      model.config.audioMode = 'root';
+      model.config.modeCategory = AudioModes.categoryPlatform;
       // 兜底值先取（无遥测时的现状口径，跨平台都一样）。
       final fallbackRate = model.engineRate;
       final fallbackCh = model.displayChannelCount;
@@ -451,6 +473,31 @@ void main() {
         expect(
             sessionRatePinnedText(zh, state: state, reason: null, rate: 44100),
             contains('没说明原因'));
+      }
+    });
+
+    test('AND-17：degraded(replay_failed) 文案不说已旁通，声道原因行不出现', () {
+      final text = sessionRatePinnedText(zh,
+          state: AndroidSessionState.stateDegraded,
+          reason: AndroidSessionState.reasonReplayFailed,
+          rate: 96000);
+      expect(text, contains('96000 Hz'));
+      expect(text, contains('部分参数未恢复'));
+      expect(text.contains('已旁通'), isFalse);
+      expect(sessionReasonText(zh, AndroidSessionState.reasonReplayFailed),
+          '部分参数未恢复');
+      expect(
+          sessionChannelReasonText(zh,
+              state: AndroidSessionState.stateDegraded,
+              reason: AndroidSessionState.reasonReplayFailed),
+          isNull);
+      for (final l in <AppLocalizations>[zh, en, ja]) {
+        expect(
+            sessionRatePinnedText(l,
+                state: AndroidSessionState.stateDegraded,
+                reason: AndroidSessionState.reasonReplayFailed,
+                rate: 96000),
+            contains('96000 Hz'));
       }
     });
 

@@ -126,6 +126,17 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
     if (!DebugTrace.instance.enabled) return;
     _frameTimingsCallback = (timings) {
       _frameTimings.addAll(timings);
+      for (final t in timings) {
+        final b = t.buildDuration.inMicroseconds / 1000.0;
+        final r = t.rasterDuration.inMicroseconds / 1000.0;
+        if (b + r >= 50) {
+          DebugTrace.instance.event('perf', 'frame.slow', data: {
+            'buildMs': b,
+            'rasterMs': r,
+            'route': _perfRoute,
+          });
+        }
+      }
     };
     WidgetsBinding.instance.addTimingsCallback(_frameTimingsCallback!);
     _frameFlushTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
@@ -134,6 +145,8 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
       if (batch.isEmpty) return;
       var buildUs = 0.0;
       var rasterUs = 0.0;
+      var maxBuildUs = 0.0;
+      var maxRasterUs = 0.0;
       var jank = 0;
 
       // 真实窗口跨度（2026-12-07 实测修正）：addTimingsCallback 的批次
@@ -160,8 +173,12 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
           : 16700.0;
 
       for (final t in batch) {
-        buildUs += t.buildDuration.inMicroseconds.toDouble();
-        rasterUs += t.rasterDuration.inMicroseconds.toDouble();
+        final buildFrameUs = t.buildDuration.inMicroseconds.toDouble();
+        final rasterFrameUs = t.rasterDuration.inMicroseconds.toDouble();
+        buildUs += buildFrameUs;
+        rasterUs += rasterFrameUs;
+        if (buildFrameUs > maxBuildUs) maxBuildUs = buildFrameUs;
+        if (rasterFrameUs > maxRasterUs) maxRasterUs = rasterFrameUs;
         // 卡顿判定用「build + raster」，不含 vsync 等待——等下一帧的空闲
         // 不是卡顿。真实卡顿是「这一帧的工作量超过了它的预算」。
         final workUs =
@@ -173,6 +190,8 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
         fps: n / (spanMs / 1000.0),
         buildMs: buildUs / n / 1000.0,
         rasterMs: rasterUs / n / 1000.0,
+        maxBuildMs: maxBuildUs / 1000.0,
+        maxRasterMs: maxRasterUs / 1000.0,
         jankFrames: jank,
         windowMs: spanMs.round(),
         route: _perfRoute,
@@ -414,9 +433,16 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
             // 此处使用透明 Listener 守卫：任何指针落入均自愈拉起可见性。
             // AuraInputScope 必须包在 Navigator 之外：这样 AppShell 与
             // showDialog 的 Overlay 路由都能读到同一份指针/触屏判定。
-            final body = AuraInputScope(
+            Widget body = AuraInputScope(
               child: child ?? const SizedBox.shrink(),
             );
+            // A-08：手机窄屏收紧 Material 控件纵向密度（桌面/平板不变）。
+            if (MediaQuery.sizeOf(ctx).width < AuraBreakpoints.tablet) {
+              body = Theme(
+                data: withAuraCompactDensity(Theme.of(ctx)),
+                child: body,
+              );
+            }
             return Listener(
               behavior: HitTestBehavior.translucent,
               onPointerDown: (e) {

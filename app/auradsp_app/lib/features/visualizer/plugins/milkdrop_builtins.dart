@@ -39,6 +39,11 @@ abstract final class MilkdropBuiltinStaging {
   static bool _done = false;
   static Future<void>? _inFlightFuture;
 
+  /// 最近一次从 AssetManifest 读到的当前内置资产相对路径（`/` 分隔）。
+  /// 扫描器用它过滤旧安装目录里残留的已下架脚本；null = 尚未成功读取。
+  static List<String>? _stagedAssetRelPaths;
+  static List<String>? get stagedAssetRelPaths => _stagedAssetRelPaths;
+
   /// 测试缝（VIZ-7）：静态闩锁使同一进程内无法重演「冷启动落盘」，
   /// 用例以临时数据目录 + 清闩模拟全新启动。
   @visibleForTesting
@@ -71,6 +76,11 @@ abstract final class MilkdropBuiltinStaging {
       if (assets.isEmpty) {
         throw StateError('MilkDrop asset manifest contains no presets');
       }
+      final relPaths = assets
+          .map((path) => path.substring(_assetPrefix.length))
+          .toList(growable: false);
+      _stagedAssetRelPaths = relPaths;
+      MilkdropPreset.setBuiltinAssetAllowlist(relPaths.toSet());
       final prepared = await Isolate.run(() {
         final dir = Directory(dirPath);
         dir.createSync(recursive: true);

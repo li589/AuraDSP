@@ -48,6 +48,7 @@ class MainActivity : FlutterActivity() {
     private var pendingOutput = "music"
     private var pendingMuteMedia = false
     private var pendingUids: IntArray = intArrayOf()
+    private var pendingMuteSessions = false
 
     /** Shizuku 授权请求的等待方（对话框结果经 listener 回来）。 */
     private var pendingShizuku: MethodChannel.Result? = null
@@ -312,6 +313,7 @@ class MainActivity : FlutterActivity() {
                         "granted" to ShizukuBridge.granted(),
                         "rootAvailable" to ShizukuBridge.rootAvailable(),
                         "moduleInstalled" to ShizukuBridge.moduleInstalled(),
+                        "dumpGranted" to SessionDump.hasDumpPermission(applicationContext),
                     )
                     android.util.Log.i("AuraDSP", "shizuku probe: $map")
                     map
@@ -607,6 +609,7 @@ class MainActivity : FlutterActivity() {
             .filterIsInstance<Number>()
             .map { it.toInt() }
             .toIntArray()
+        pendingMuteSessions = call.argument<Boolean>("muteSessions") == true
 
         // Android 13+ 不允许同一轮连续两次 requestPermissions()：需要 RECORD_AUDIO 时
         // 把 POST_NOTIFICATIONS 合并进同一次请求；已持有 RECORD_AUDIO 且仅缺通知权限时，
@@ -715,6 +718,7 @@ class MainActivity : FlutterActivity() {
                         pendingOutput,
                         pendingMuteMedia,
                         pendingUids,
+                        pendingMuteSessions,
                     )
                     pending.success(mapOf("started" to true, "error" to null))
                 } catch (e: Exception) {

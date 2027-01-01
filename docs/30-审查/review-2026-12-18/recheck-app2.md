@@ -168,6 +168,7 @@
 - 裁定点：sensitivity 单点化（只在 CAVA 乘）还是各风格保留二次增益并改名区分。
 
 ## APP2-109 — 仍在
+**【2026-12-29 复核已完成】** 已修：图集 ChangeNotifier + Fluid 兜底渐变（提交 `3bf3afb65`；见待处理列表 §2）。
 
 原文：图集非 Listenable 无就绪通知，Fluid 无图集直接 return 不画底色且无 backdrop，失败永久。
 
@@ -175,6 +176,7 @@
 - 裁定点：图集失败是否允许重试/给 fluid 静态底色兜底，还是接受永久降级（需至少有可见提示）。
 
 ## APP2-110 — 仍在
+**【2026-12-29 复核已完成】** 已修：shader 失败可重试/释放/dispose（提交 `3bf3afb65`；见待处理列表 §2）。
 
 原文：ensureCompiled 见 failed 永不重试，shaderFor 失败改状态不 notify，_shaderCache 从不 dispose，isReady 与按需编译口径矛盾。
 
@@ -270,6 +272,7 @@ failed/timedOut 每 5s 无上限无退避自动 retry，未改。
 - 裁定点：选择器是否放行 milkdrop；目录导入是否只登记不切换（或切到首项为预期）。
 
 ### AND-17 仍在（低）
+**【2026-12-29 复核已完成】** 已修：HAL 重放部分失败发布 `degraded(replay_failed)`（提交 `bd1c7fe6a`；见待处理列表 §1.3）。
 部分重放失败仍报 processing + 提示，degraded 语义未裁定。
 - `core/android/hal/effect/AuradspEngine.cpp:244-255`：reconfigure 记录 `mLastReplayFailed = total - replayed` 后无条件 `return true`（部分失败不算失败）。
 - `core/android/hal/src/AidlEffectBase.cpp:747-769`：ok 分支清旁通、置 `kProcessing`（:757），仅把 replayFailed 计数发布（:750-752），不因部分失败降 degraded；RESET 路径同（:860-891）。
@@ -277,6 +280,7 @@ failed/timedOut 每 5s 无上限无退避自动 retry，未改。
 - 裁定点：部分重放失败时会话状态报 processing（现状+提示）还是 degraded。
 
 ### AND-20 仍在（中）
+**【2026-12-29 复核已完成】** 已修：守护进程排除 ownerUid 与 audioserver（提交 `149046361`；见待处理列表 §1.3）。
 daemon 排除范围与 App 侧不一致、空名单全放行，未改。
 - `app/auradsp_app/android/daemon/src/com/auradsp/watch/EffectCore.java:315` 传 `Process.myUid()`（daemon 为 root，即 0）；`SessionParser.java:73` 仅排除 `uid == selfUid`，即只排除 root 会话。AuraDSP App 自身 uid 与 system（1000）会话不排除。
 - `WatchDaemon.java:434-439`：`allowedUids` 为空时不做名单过滤（空=全部，已定语义），eligible 全量 attach（:448-453）。
@@ -290,6 +294,7 @@ sepolicy 宽授权未收窄（且多一条）。
 - 裁定点：威胁模型取舍——收窄需真机 AVC 逐条验证（memfd 实际标签、ioctl/lock/setattr 是否必需），无真机证据前维持现状或排期验证。
 
 ### AND-48 仍在（低）
+**【2026-12-29 复核已完成】** 已修：Manifest 备份白名单与契约门禁（提交 `b6f0e86c7`；见待处理列表 §1.3）。
 备份面仍无产品取舍记录。
 - `app/auradsp_app/android/app/src/main/AndroidManifest.xml:20-24` application 无 `allowBackup`/`dataExtractionRules`/`fullBackupContent`；全量 grep `allowBackup|dataExtractionRules|fullBackupContent` 于 `app/auradsp_app/android` 与 `core/android` 零命中（debug/profile manifest 亦无）。
 - 备份范围由平台默认决定（Auto Backup 默认开，含 shared_prefs/文件，视 targetSdk 与设备而定）。

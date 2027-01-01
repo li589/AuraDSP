@@ -75,8 +75,8 @@ def test_naming() -> None:
     n = naming.LinuxArtifactNames(version="0.1.0", tag="v0.1.0")
     check("deb 名", n.build("deb") == "auradsp_0.1.0_amd64.deb",
           f"→ {n.build('deb')}")
-    check("driver deb 名",
-          n.build("driver") == "auradsp-driver-loopback_0.1.0_all.deb")
+    check("driver deb 名（含独立 revision）",
+          n.build("driver") == "auradsp-driver-loopback_0.1.0-2_all.deb")
     check("appimage 名",
           n.build("appimage") == "AuraDSP-v0.1.0-x86_64.AppImage")
     check("portable 名",
@@ -199,8 +199,14 @@ def test_deb_meta() -> None:
           " -- AuraDSP Project <3119317786@qq.com>  Thu, 20 Nov 2026" in log)
 
     dlog = driver_deb.changelog_text("0.1.0", "Thu, 20 Nov 2026 14:00:00 +0800")
-    check("驱动包 changelog 版本无 -1 后缀",
-          dlog.startswith("auradsp-driver-loopback (0.1.0) stable;"))
+    check("驱动包 changelog 带独立 revision（0.1.0-2）",
+          dlog.startswith("auradsp-driver-loopback (0.1.0-2) stable;"))
+    check("驱动包 package_version = {version}-{DRIVER_REVISION}",
+          driver_deb.package_version("0.1.0") == "0.1.0-2"
+          and naming.DRIVER_REVISION == 2)
+    dctl = driver_deb.CONTROL.format(version=driver_deb.package_version("0.1.0"))
+    check("驱动包 control Version 带 revision",
+          "Version: 0.1.0-2\n" in dctl)
 
     check("postinst 只在 configure 跑",
           '"$1" = "configure"' in deb.POSTINST)
@@ -522,9 +528,9 @@ def test_ins14_post_check() -> None:
                         lambda: plan.post_check([deb_path], ver))
 
         # driver deb：modprobe 配置内容也要验
-        drv = root / "auradsp-driver-loopback_0.1.0_all.deb"
+        drv = root / "auradsp-driver-loopback_0.1.0-2_all.deb"
         drv.write_bytes(b"!<arch>\n")
-        drv_info = (" Package: auradsp-driver-loopback\n Version: 0.1.0\n"
+        drv_info = (" Package: auradsp-driver-loopback\n Version: 0.1.0-2\n"
                     " Architecture: all\n")
         drv_contents = "\n".join(
             f"-rw-r--r-- root/root 1 2026-01-01 00:00 {p}" for p in (
@@ -641,7 +647,7 @@ def test_ins15_atomic_outputs() -> None:
               not [p for p in out.iterdir() if p != final])
 
         # driver deb 失败不毁旧包
-        dfinal = out / "auradsp-driver-loopback_0.1.0_all.deb"
+        dfinal = out / "auradsp-driver-loopback_0.1.0-2_all.deb"
         dfinal.write_bytes(b"GOOD-OLD")
         seen = []
         with mock.patch.object(driver_deb.subprocess, "run",
@@ -910,12 +916,52 @@ def test_ins03_check_script() -> None:
               "Loopback card is at index" not in out, out)
 
 
+def test_ins03_version_and_glibc() -> None:
+    print("== INS-03 驱动包 revision 与 glibc 基线 ==")
+    from packkit.linux import release_plan as rp
+
+    plan = LinuxPlan()
+    # 版本：驱动包 0.1.0-2 > 0.1.0（apt 可升级），主包仍 0.1.0-1。
+    check("驱动包 revision 2 大于旧 0.1.0",
+          driver_deb.package_version("0.1.0") == "0.1.0-2")
+    check("主包版本仍为 {version}-1",
+          "Version: 0.1.0-1\n" in deb.control_text("0.1.0", 1))
+
+    # glibc 基线：2.35 OK；2.39 默认 WARN、strict FAIL；读不到默认 WARN、strict FAIL。
+    with mock.patch.object(rp.platform, "libc_ver", return_value=("glibc", "2.35")):
+        g = rp.glibc_gate()
+        check("glibc 2.35 → OK", g.status == "OK" and "2.35" in g.detail, g.detail)
+    with mock.patch.object(rp.platform, "libc_ver", return_value=("glibc", "2.39")):
+        g = rp.glibc_gate()
+        check("glibc 2.39 默认 WARN", g.status == "WARN" and "2.39" in g.detail, g.detail)
+        gs = rp.glibc_gate(strict=True)
+        check("glibc 2.39 strict FAIL", gs.status == "FAIL", gs.detail)
+    with mock.patch.object(rp.platform, "libc_ver", return_value=("", "")):
+        g = rp.glibc_gate()
+        check("glibc 读不到默认 WARN", g.status == "WARN", g.detail)
+        gs = rp.glibc_gate(strict=True)
+        check("glibc 读不到 strict FAIL", gs.status == "FAIL", gs.detail)
+
+    # preflight 接线：strict 透传到 glibc 门禁。
+    with mock.patch.object(rp.platform, "libc_ver", return_value=("glibc", "2.39")), \
+            mock.patch.object(rp.platform, "machine", return_value="x86_64"), \
+            mock.patch.object(rp.sys, "platform", "linux"):
+        gates = {g.name: g for g in plan.preflight(["core"])}
+        check("preflight 默认 glibc WARN",
+              gates.get("glibc 基线") is not None
+              and gates["glibc 基线"].status == "WARN")
+        gates = {g.name: g for g in plan.preflight(["core"], strict=True)}
+        check("preflight strict glibc FAIL",
+              gates.get("glibc 基线") is not None
+              and gates["glibc 基线"].status == "FAIL")
+
+
 def main() -> int:
     for fn in (test_naming, test_modes, test_perms, test_deb_meta,
                test_tools_pins, test_textio, test_release_plan_contract,
                test_ins09_bundle_links, test_ins13_appimage_tools,
                test_ins14_post_check, test_ins15_atomic_outputs,
-               test_ins03_check_script,
+               test_ins03_check_script, test_ins03_version_and_glibc,
                test_ins12_defaults, test_ins10_projectm_stamp,
                test_linux_pack_cli_config):
         fn()

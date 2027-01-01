@@ -1,5 +1,6 @@
 #include "control_call_guard.h"
 #include "engine_internal.h"
+#include "platform/port/module.h"
 #include "plugins/driver/plugin_chain_component.h"
 
 #include <cstring>
@@ -10,6 +11,129 @@ namespace {
 
 auradsp::PluginHostManager* plugin_host(auradsp_handle h) {
     return (h && h->plugin.chain) ? &h->plugin.chain->host() : nullptr;
+}
+
+bool trusted_from_c(const auradsp_plugin_trusted_identity* in,
+                    auradsp::platform::ModuleTrustedIdentity& out) {
+    if (!in || !in->resolved_path || !*in->resolved_path) return false;
+    out.resolvedPath = in->resolved_path;
+    out.binaryPath = in->binary_path ? in->binary_path : "";
+    out.isDirectory = in->is_directory != 0;
+    out.size = in->size;
+    out.modifiedUs = in->modified_us;
+    out.changedUs = in->changed_us;
+    out.mode = in->mode;
+    out.hasBinary = !out.binaryPath.empty();
+    out.binarySize = in->binary_size;
+    out.binaryModifiedUs = in->binary_modified_us;
+    out.binaryChangedUs = in->binary_changed_us;
+    out.binaryMode = in->binary_mode;
+    return true;
+}
+
+int plugin_probe_impl(auradsp_handle h, const char* path,
+                      const auradsp_plugin_trusted_identity* trusted_c,
+                      bool require_trusted,
+                      char* out_json, int out_cap,
+                      char* err_out, int err_cap) {
+    auto write_err = [&](const char* e) -> int {
+        if (err_out && err_cap > 0) {
+            const size_t n = std::strlen(e);
+            const size_t c = n < (size_t)(err_cap - 1) ? n : (size_t)(err_cap - 1);
+            std::memcpy(err_out, e, c);
+            err_out[c] = '\0';
+        }
+        return 0;
+    };
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return write_err("invalid-arg");
+    auto* host = plugin_host(h);
+    if (!host || !path || !*path) return write_err("invalid-arg");
+    if (!out_json || out_cap <= 1) return write_err("buffer-too-small");
+    auradsp::platform::ModuleTrustedIdentity trusted;
+    const auradsp::platform::ModuleTrustedIdentity* trusted_ptr = nullptr;
+    if (trusted_c) {
+        if (!trusted_from_c(trusted_c, trusted)) {
+            return write_err("invalid-trusted-identity");
+        }
+        trusted_ptr = &trusted;
+    } else if (require_trusted) {
+        return write_err("invalid-trusted-identity");
+    }
+
+    std::vector<auradsp::PluginMetadata> metas;
+    std::string err;
+    if (!host->probePluginViaHost(path, metas, err, trusted_ptr)) {
+        return write_err(err.empty() ? "probe-failed" : err.c_str());
+    }
+
+    std::string json = "[";
+    for (size_t i = 0; i < metas.size(); ++i) {
+        if (i) json += ',';
+        json += metas[i].toJson();
+    }
+    json += ']';
+    if ((int)json.size() + 1 > out_cap) return write_err("buffer-too-small");
+    std::memcpy(out_json, json.data(), json.size());
+    out_json[json.size()] = '\0';
+    if (err_out && err_cap > 0) err_out[0] = '\0';
+    return 1;
+}
+
+int plugin_slot_load_impl(auradsp_handle h, int slot, const char* path,
+                          const char* plugin_id,
+                          const auradsp_plugin_trusted_identity* trusted_c,
+                          bool require_trusted) {
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return 0;
+    auto* host = plugin_host(h);
+    if (!host || !path || slot < 0 ||
+        slot >= (int)auradsp::PluginHostManager::kMaxPluginSlots) return 0;
+    auradsp::platform::ModuleTrustedIdentity trusted;
+    const auradsp::platform::ModuleTrustedIdentity* trusted_ptr = nullptr;
+    if (trusted_c) {
+        if (!trusted_from_c(trusted_c, trusted)) return 0;
+        trusted_ptr = &trusted;
+    } else if (require_trusted) {
+        return 0;
+    }
+    std::string id = plugin_id ? plugin_id : "";
+    /* 控制线程先补建 PDC 延迟线，再发布插件的 active 状态；音频线程不分配。
+     * 分配失败（OOM）时关闭 PDC：插件仍可加载，RT 走直通/无补偿，不崩。 */
+    if (h->plugin.chain &&
+        !h->plugin.chain->ensureDelayLines((size_t)slot)) {
+        h->plugin.chain->setPdc(false);
+    }
+    bool ok = host->loadPluginSlot((size_t)slot, path, id, h->sample_rate,
+                                   (uint32_t)h->max_block, trusted_ptr);
+    return ok ? 1 : 0;
+}
+
+int plugin_slot_load_async_impl(auradsp_handle h, int slot, const char* path,
+                                const char* plugin_id,
+                                const auradsp_plugin_trusted_identity* trusted_c,
+                                bool require_trusted) {
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return 0;
+    auto* host = plugin_host(h);
+    if (!host || slot < 0 ||
+        slot >= (int)auradsp::PluginHostManager::kMaxPluginSlots) return 0;
+    auradsp::platform::ModuleTrustedIdentity trusted;
+    const auradsp::platform::ModuleTrustedIdentity* trusted_ptr = nullptr;
+    if (trusted_c) {
+        if (!trusted_from_c(trusted_c, trusted)) return 0;
+        trusted_ptr = &trusted;
+    } else if (require_trusted) {
+        return 0;
+    }
+    std::string p = path ? path : "";
+    std::string id = plugin_id ? plugin_id : "";
+    if (h->plugin.chain &&
+        !h->plugin.chain->ensureDelayLines((size_t)slot)) {
+        h->plugin.chain->setPdc(false);
+    }
+    return host->submitSlotLoadAsync((size_t)slot, p, id,
+        host->getSampleRate(), host->getMaxBlockSize(), trusted_ptr) ? 1 : 0;
 }
 
 } // namespace
@@ -141,56 +265,26 @@ int auradsp_plugin_probe(auradsp_handle h, const char* path,
     /* P1（2026-12-07）：挂载前预检。强制走宿主，不在本进程加载——插件在
      * 模块初始化里崩掉时，只有宿主进程会死，本进程还能把 "host-crashed"
      * 一路报回 App 并登记隔离名单。 */
-    auto write_err = [&](const char* e) -> int {
-        if (err_out && err_cap > 0) {
-            const size_t n = std::strlen(e);
-            const size_t c = n < (size_t)(err_cap - 1) ? n : (size_t)(err_cap - 1);
-            std::memcpy(err_out, e, c);
-            err_out[c] = '\0';
-        }
-        return 0;
-    };
-    ControlCallGuard guard(h);
-    if (!guard.ok()) return write_err("invalid-arg");
-    auto* host = plugin_host(h);
-    if (!host || !path || !*path) return write_err("invalid-arg");
-    if (!out_json || out_cap <= 1) return write_err("buffer-too-small");
+    return plugin_probe_impl(h, path, nullptr, false, out_json, out_cap,
+                             err_out, err_cap);
+}
 
-    std::vector<auradsp::PluginMetadata> metas;
-    std::string err;
-    if (!host->probePluginViaHost(path, metas, err)) {
-        return write_err(err.empty() ? "probe-failed" : err.c_str());
-    }
-
-    std::string json = "[";
-    for (size_t i = 0; i < metas.size(); ++i) {
-        if (i) json += ',';
-        json += metas[i].toJson();
-    }
-    json += ']';
-    if ((int)json.size() + 1 > out_cap) return write_err("buffer-too-small");
-    std::memcpy(out_json, json.data(), json.size());
-    out_json[json.size()] = '\0';
-    if (err_out && err_cap > 0) err_out[0] = '\0';
-    return 1;
+int auradsp_plugin_probe_trusted(auradsp_handle h, const char* path,
+                                 const auradsp_plugin_trusted_identity* trusted,
+                                 char* out_json, int out_cap,
+                                 char* err_out, int err_cap) {
+    return plugin_probe_impl(h, path, trusted, true, out_json, out_cap,
+                             err_out, err_cap);
 }
 
 int auradsp_plugin_slot_load(auradsp_handle h, int slot, const char* path, const char* plugin_id) {
-    ControlCallGuard guard(h);
-    if (!guard.ok()) return 0;
-    auto* host = plugin_host(h);
-    if (!host || !path || slot < 0 ||
-        slot >= (int)auradsp::PluginHostManager::kMaxPluginSlots) return 0;
-    std::string id = plugin_id ? plugin_id : "";
-    /* 控制线程先补建 PDC 延迟线，再发布插件的 active 状态；音频线程不分配。
-     * 分配失败（OOM）时关闭 PDC：插件仍可加载，RT 走直通/无补偿，不崩。 */
-    if (h->plugin.chain &&
-        !h->plugin.chain->ensureDelayLines((size_t)slot)) {
-        h->plugin.chain->setPdc(false);
-    }
-    bool ok = host->loadPluginSlot((size_t)slot, path, id, h->sample_rate,
-                                   (uint32_t)h->max_block);
-    return ok ? 1 : 0;
+    return plugin_slot_load_impl(h, slot, path, plugin_id, nullptr, false);
+}
+
+int auradsp_plugin_slot_load_trusted(auradsp_handle h, int slot, const char* path,
+                                     const char* plugin_id,
+                                     const auradsp_plugin_trusted_identity* trusted) {
+    return plugin_slot_load_impl(h, slot, path, plugin_id, trusted, true);
 }
 
 int auradsp_plugin_slot_unload(auradsp_handle h, int slot) {
@@ -204,19 +298,13 @@ int auradsp_plugin_slot_unload(auradsp_handle h, int slot) {
 }
 
 int auradsp_plugin_slot_load_async(auradsp_handle h, int slot, const char* path, const char* plugin_id) {
-    ControlCallGuard guard(h);
-    if (!guard.ok()) return 0;
-    auto* host = plugin_host(h);
-    if (!host || slot < 0 ||
-        slot >= (int)auradsp::PluginHostManager::kMaxPluginSlots) return 0;
-    std::string p = path ? path : "";
-    std::string id = plugin_id ? plugin_id : "";
-    if (h->plugin.chain &&
-        !h->plugin.chain->ensureDelayLines((size_t)slot)) {
-        h->plugin.chain->setPdc(false);
-    }
-    return host->submitSlotLoadAsync((size_t)slot, p, id,
-        host->getSampleRate(), host->getMaxBlockSize()) ? 1 : 0;
+    return plugin_slot_load_async_impl(h, slot, path, plugin_id, nullptr, false);
+}
+
+int auradsp_plugin_slot_load_async_trusted(auradsp_handle h, int slot, const char* path,
+                                           const char* plugin_id,
+                                           const auradsp_plugin_trusted_identity* trusted) {
+    return plugin_slot_load_async_impl(h, slot, path, plugin_id, trusted, true);
 }
 
 int auradsp_plugin_slot_unload_async(auradsp_handle h, int slot) {

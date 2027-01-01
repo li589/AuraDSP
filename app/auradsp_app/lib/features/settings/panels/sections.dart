@@ -548,6 +548,7 @@ class _AndroidIoPanel extends StatelessWidget {
     final modeText = switch (mode) {
       AndroidProcessingMode.rootClassic => l.androidModeRoot,
       AndroidProcessingMode.rootEnhanced => l.androidModeRootEnhanced,
+      AndroidProcessingMode.rootlessAttach => l.androidModeAttach,
       AndroidProcessingMode.rootlessShizuku => l.androidModeShizuku,
       AndroidProcessingMode.systemFx => l.androidModeSystemFx,
       _ => l.androidModeRootless,
@@ -556,6 +557,7 @@ class _AndroidIoPanel extends StatelessWidget {
       AndroidProcessingMode.systemFx => l.androidModeSystemFxHint,
       AndroidProcessingMode.rootClassic ||
       AndroidProcessingMode.rootEnhanced => l.androidModeClassicHint,
+      AndroidProcessingMode.rootlessAttach => l.androidAttachHint,
       _ => l.androidPendingServiceHint,
     };
     return Column(

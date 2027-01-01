@@ -53,6 +53,8 @@ abstract class AudioCapturePort {
   /// [output]：处理音输出流，'music'（默认，混音）或 'notification'
   /// （独占，静音媒体原声后走通知流）。[muteMedia]：是否把媒体流压零。
   /// [uids]：per-app 捕获白名单（Shizuku 模式）；空 = 按 usage 全量捕获。
+  /// [muteSessions]：是否逐会话静音原声（Rootless 附加 / Shizuku 模式），
+  /// 输出走普通媒体流，不改系统流音量。
   Future<CaptureStartResult> start(
     int engineHandle, {
     int frames = 256,
@@ -60,6 +62,7 @@ abstract class AudioCapturePort {
     String output = 'music',
     bool muteMedia = false,
     List<int> uids = const <int>[],
+    bool muteSessions = false,
   });
 
   Future<void> stop();
@@ -92,6 +95,7 @@ class NullAudioCapture implements AudioCapturePort {
     String output = 'music',
     bool muteMedia = false,
     List<int> uids = const <int>[],
+    bool muteSessions = false,
   }) async =>
       const CaptureStartResult(false, 'unsupported');
 

@@ -277,6 +277,39 @@ void main() {
         isTrue,
       );
     });
+
+    test('exitCodeForResult 退出码契约（INS-51）', () {
+      expect(exitCodeForResult(null), kExitFailure);
+      expect(exitCodeForResult(const EngineResult(ok: false)), kExitFailure);
+      expect(exitCodeForResult(const EngineResult(ok: true)), kExitSuccess);
+      expect(
+        exitCodeForResult(
+          const EngineResult(ok: true, degradedReasons: ['x']),
+        ),
+        kExitDegraded,
+      );
+      expect(
+        exitCodeForResult(const EngineResult(ok: true, rebootRequired: true)),
+        kExitRebootRequired,
+      );
+      // 优先级：需重启 > 降级；失败 > 需重启。
+      expect(
+        exitCodeForResult(
+          const EngineResult(
+            ok: true,
+            rebootRequired: true,
+            degradedReasons: ['x'],
+          ),
+        ),
+        kExitRebootRequired,
+      );
+      expect(
+        exitCodeForResult(
+          const EngineResult(ok: false, rebootRequired: true),
+        ),
+        kExitFailure,
+      );
+    });
   });
 
   group('SetupArgs.parse', () {
@@ -405,6 +438,23 @@ void main() {
     test('缺参数不崩', () {
       final a = SetupArgs.parse([]);
       expect(a.hasPayload, isFalse);
+    });
+
+    test('silentLike 只认显式静默，不把提权续跑当静默（INS-51 修订）', () {
+      expect(SetupArgs.parse([]).silentLike, isFalse);
+      expect(SetupArgs.parse(['--silent']).silentLike, isTrue);
+      expect(SetupArgs.parse(['/silent']).silentLike, isTrue);
+      expect(SetupArgs.parse(['/S']).silentLike, isTrue);
+      expect(SetupArgs.parse(['--auto-start']).silentLike, isFalse);
+      expect(SetupArgs.parse(['--auto-uninstall']).silentLike, isFalse);
+      expect(
+        SetupArgs.parse(['--auto-start', '--silent']).silentLike,
+        isTrue,
+      );
+      expect(
+        SetupArgs.parse(['--auto-uninstall', '--silent']).silentLike,
+        isTrue,
+      );
     });
   });
 
@@ -872,7 +922,7 @@ void main() {
           r"D:\O'Brien\a.dll",
         ],
       );
-      expect(s, contains('Start-Sleep -Seconds 2'));
+      expect(s, contains(r'Set-Location -LiteralPath $env:TEMP'));
       expect(s, contains(r'C:\Program Files\AuraDSP\plugin_host_x64.exe'));
       expect(s, contains("O''Brien"));
       expect(s, contains('Remove-Item -LiteralPath'));
@@ -895,6 +945,31 @@ void main() {
       expect(s, contains(r'C:\Temp\S'));
       expect(s, contains(r'$targets = @('));
       expect(s, contains('Remove-Item -LiteralPath'));
+    });
+
+    test('等待向导退出、先删会话再重试残留并回收空安装目录', () {
+      final s = buildCleanupScript(
+        session: r'C:\Temp\S',
+        leftovers: const [r'C:\Program Files\AuraDSP\uninstall.exe'],
+        waitPid: 4242,
+        removeDir: r'C:\Program Files\AuraDSP',
+      );
+      final lines = s.split('\n');
+      final waitIdx = lines.indexWhere((l) => l.contains(r'$waitPid = 4242'));
+      final sessionIdx = lines.indexWhere(
+        (l) => l.contains(r"Remove-Item -LiteralPath 'C:\Temp\S'"),
+      );
+      final targetIdx = lines.indexWhere((l) => l.startsWith(r'$targets = @'));
+      final removeDirIdx = lines.indexWhere(
+        (l) => l.contains(
+          r"Remove-Item -LiteralPath 'C:\Program Files\AuraDSP' -Force",
+        ),
+      );
+      expect(waitIdx, greaterThanOrEqualTo(0));
+      expect(sessionIdx, greaterThan(waitIdx));
+      expect(targetIdx, greaterThan(sessionIdx));
+      expect(removeDirIdx, greaterThan(targetIdx));
+      expect(s, contains(r'$i -lt 40'));
     });
   });
 

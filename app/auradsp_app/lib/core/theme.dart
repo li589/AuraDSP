@@ -470,6 +470,64 @@ ThemeData buildAuraTheme(AuraThemeId id) {
   );
 }
 
+/// A-08（2026-12-30）：手机窄屏（<600）Material 控件紧凑档。
+///
+/// 真机反馈窄屏控件纵向过大：主题层统一收紧 Material 按钮/图标按钮的
+/// 垂直内边距与最小高度，并启用 compact 密度 + shrinkWrap 命中盒；
+/// 自定义 Aura 控件由 [AuraTouchTargets.narrowMin] 单独收口。
+ThemeData withAuraCompactDensity(ThemeData base) {
+  const btnPad = WidgetStatePropertyAll(
+    EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+  );
+  const btnMin = WidgetStatePropertyAll(Size(0, 34));
+  const outlinedPad = WidgetStatePropertyAll(
+    EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+  );
+  const outlinedMin = WidgetStatePropertyAll(Size(0, 34));
+  const textPad = WidgetStatePropertyAll(
+    EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+  );
+  const textMin = WidgetStatePropertyAll(Size(0, 32));
+  const iconMin = WidgetStatePropertyAll(Size(40, 40));
+  const iconPad = WidgetStatePropertyAll(EdgeInsets.all(8));
+  return base.copyWith(
+    visualDensity: VisualDensity.compact,
+    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    filledButtonTheme: FilledButtonThemeData(
+      style: (base.filledButtonTheme.style ?? const ButtonStyle()).copyWith(
+        padding: btnPad,
+        minimumSize: btnMin,
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: (base.outlinedButtonTheme.style ?? const ButtonStyle()).copyWith(
+        padding: outlinedPad,
+        minimumSize: outlinedMin,
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: (base.textButtonTheme.style ?? const ButtonStyle()).copyWith(
+        padding: textPad,
+        minimumSize: textMin,
+      ),
+    ),
+    iconButtonTheme: IconButtonThemeData(
+      style: (base.iconButtonTheme.style ?? const ButtonStyle()).copyWith(
+        minimumSize: iconMin,
+        padding: iconPad,
+      ),
+    ),
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: (base.segmentedButtonTheme.style ?? const ButtonStyle())
+          .copyWith(
+            padding: const WidgetStatePropertyAll(
+              EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            ),
+          ),
+    ),
+  );
+}
+
 /* 等宽数值读数样式（tabular figures 对齐网格） */
 TextStyle monoOf(AuraPalette p, {double size = 13, Color? color}) => TextStyle(
       fontFamily: 'AuraMono',

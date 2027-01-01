@@ -186,6 +186,11 @@ AidlEffectBase::~AidlEffectBase() {
     }
 }
 
+uint32_t layoutMaskOf(const AudioChannelLayout& layout) {
+    if (layout.getTag() != AudioChannelLayout::layoutMask) return 0;
+    return static_cast<uint32_t>(layout.get<AudioChannelLayout::layoutMask>());
+}
+
 int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
     switch (layout.getTag()) {
         case AudioChannelLayout::indexMask:
@@ -350,6 +355,13 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
             ALOGE("%s open: engine rejected %dch/%dHz -> degraded PASS_THROUGH session",
                   mName.c_str(), inCh, rate);
         } else {
+            try {
+                mEngine->setChannelLayout(
+                        layoutMaskOf(common.input.base.channelMask),
+                        layoutMaskOf(common.output.base.channelMask));
+            } catch (...) {
+                ALOGW("%s open: setChannelLayout failed (identity order)", mName.c_str());
+            }
             mPassThrough = false;
             mSessionState = SessionStateCode::kProcessing;
         }
@@ -752,8 +764,17 @@ void AidlEffectBase::rebuildLoop() {
                 mOpenedRate = rate;
                 mPendingRate = 0;
                 mRateFailRate = 0;
-                mSessionState = SessionStateCode::kProcessing;
-                mSessionReason = SessionReasonCode::kNone;
+                /* AND-17：重放部分失败时引擎仍按新率处理（bypass 仍清），但
+                 * 状态必须诚实标 degraded(replay_failed)，不能报 processing。
+                 * 用 mReplayFailed（而非本轮局部值）：若 RESET 在发布前插入，
+                 * 它更新的计数才是最新结果。 */
+                if (mReplayFailed > 0) {
+                    mSessionState = SessionStateCode::kDegraded;
+                    mSessionReason = SessionReasonCode::kReplayFailed;
+                } else {
+                    mSessionState = SessionStateCode::kProcessing;
+                    mSessionReason = SessionReasonCode::kNone;
+                }
                 {
                     std::lock_guard rl(mRebuildMutex);
                     mRebuildNotBefore = {};
@@ -880,6 +901,18 @@ void AidlEffectBase::rebuildLoop() {
                     mRebuildGeneration.load(std::memory_order_acquire) == resetGen &&
                     mState != State::INIT && !mClosing) {
                     mReplayFailed = replayFailed;
+                    /* AND-17：RESET 后按本次重放结果发布状态；旁通/直通会话
+                     * 不在这里改状态（旁通仍由 mBypass 保证，直通没有引擎）。 */
+                    if (!mPassThrough && !mBypass.load(std::memory_order_acquire)) {
+                        if (replayFailed > 0) {
+                            mSessionState = SessionStateCode::kDegraded;
+                            mSessionReason = SessionReasonCode::kReplayFailed;
+                        } else if (mSessionState == SessionStateCode::kDegraded &&
+                                   mSessionReason == SessionReasonCode::kReplayFailed) {
+                            mSessionState = SessionStateCode::kProcessing;
+                            mSessionReason = SessionReasonCode::kNone;
+                        }
+                    }
                 }
             }
             break;
@@ -1340,7 +1373,10 @@ void AidlEffectBase::rebuildLoop() {
          * （session.state 必须诚实）。直通会话的 reason 是 open 的分流结论，
          * 也不许被一次被拒的几何请求覆盖。 */
         const bool realMismatch = !isMode && requested != openedChannels;
-        if (realMismatch && !mPassThrough) mSessionReason = SessionReasonCode::kGeometryMismatch;
+        if (realMismatch && !mPassThrough &&
+            mSessionState == SessionStateCode::kProcessing) {
+            mSessionReason = SessionReasonCode::kGeometryMismatch;
+        }
     }
     if (!isMode) {
         if (requested == openedChannels && openedChannels > 0) {
@@ -1359,7 +1395,9 @@ void AidlEffectBase::rebuildLoop() {
         ALOGW("%s setParameter: channels.mode=%d rejected (allowed 0/1, session width %dch)",
               mName.c_str(), requested, openedChannels);
         std::lock_guard lg(mMutex);
-        if (!mPassThrough) mSessionReason = SessionReasonCode::kGeometryMismatch;
+        if (!mPassThrough && mSessionState == SessionStateCode::kProcessing) {
+            mSessionReason = SessionReasonCode::kGeometryMismatch;
+        }
         return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     }
 
@@ -1384,7 +1422,8 @@ void AidlEffectBase::rebuildLoop() {
         }
         if (applied) {
             mModeIntent = requested;
-        } else if (!mPassThrough) {
+        } else if (!mPassThrough &&
+                   mSessionState == SessionStateCode::kProcessing) {
             mSessionReason = SessionReasonCode::kGeometryMismatch;
         }
     }

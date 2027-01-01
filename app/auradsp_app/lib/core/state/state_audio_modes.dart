@@ -8,6 +8,18 @@ part of '../state.dart';
 /// 类别、分模式声道能力与显示声道收敛——这些在三个平台共用。
 
 extension AudioModesState on AppModel {
+  /// VB 启动/切换时随 vbmode 下发的期望工作声道数（能力钳制后）。
+  /// 自动档取统一生效值（VB 为协商宽，默认 8），手动档按用户档位钳制；
+  /// 非 VB 模式返回 null。
+  int? _vbDesiredChannels() {
+    if (audioMode != 'vbcallback') return null;
+    final cap = _capabilityChForMode();
+    if (channelsCountMode == 1) {
+      return clampChannelsToCapability(channelsCount, cap ?? 8);
+    }
+    return autoEffectiveChannelCount ?? AudioModesState._normCh(cap ?? 8);
+  }
+
   /// 音频处理模式切换：非法 id 直接忽略；合法即落盘 + 通知。
   /// vbcallback/asio 切入/切出时联动 isolate 启停对应桥（WASAPI 路径随之
   /// 暂停/恢复）；其余模式当前仅持久化选择（引擎接线待后续版本，重启生效）。
@@ -49,7 +61,12 @@ extension AudioModesState on AppModel {
         _systemFxOpGen++;
       }
     }
-    if (enteringRoot || enteringSystemFx) {
+    final enteringCaptureMode = valid == 'rootless' ||
+        valid == 'rootless_attach' ||
+        valid == 'rootless_shizuku';
+    if (enteringRoot ||
+        enteringSystemFx ||
+        (enteringCaptureMode && audioMode != valid)) {
       if (captureOn || _captureStarting) {
         unawaited(_stopCaptureQuiet());
       } else {
@@ -134,7 +151,11 @@ extension AudioModesState on AppModel {
         _toIso?.send({'cmd': 'setPluginGroupMask', 'mask': vbPluginGroupMask});
         _toIso?.send({'cmd': 'setPluginAutoProtect', 'on': config.vbAutoProtect});
       }
-      _sendVizProducerCommand({'cmd': 'vbmode', 'on': isVb});
+      _sendVizProducerCommand({
+        'cmd': 'vbmode',
+        'on': isVb,
+        if (isVb) 'channels': _vbDesiredChannels(),
+      });
       if (!isVb) {
         vbActive = false;
         vbInfo = {};

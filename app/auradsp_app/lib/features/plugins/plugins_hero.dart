@@ -895,6 +895,21 @@ class _ActivePluginHero extends StatelessWidget {
                           '$latencySamples spl ($latencyMs ms)',
                           style: monoOf(p, size: 11, color: p.accent),
                         ),
+                        if (model.pluginChainLatencyMs > 0.05)
+                          Text(
+                            l10nOf(context).shellPdcLatency(
+                              LatencyPresenter.number(
+                                model.pluginChainLatencyMs,
+                              ),
+                            ),
+                            style: monoOf(
+                              p,
+                              size: 10,
+                              color: model.pluginChainLatencyMs >= 100
+                                  ? p.warning
+                                  : p.textDim,
+                            ),
+                          ),
                       ],
                     ],
                   ),
@@ -931,6 +946,21 @@ class _ActivePluginHero extends StatelessWidget {
                           ),
                         ],
                       ),
+                      if (model.pluginChainLatencyMs > 0.05) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          l10nOf(context).shellPdcLatency(
+                            LatencyPresenter.number(model.pluginChainLatencyMs),
+                          ),
+                          style: monoOf(
+                            p,
+                            size: 10,
+                            color: model.pluginChainLatencyMs >= 100
+                                ? p.warning
+                                : p.textDim,
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),

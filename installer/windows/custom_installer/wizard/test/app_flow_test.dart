@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:auradsp_setup/l10n/app_localizations.dart';
@@ -35,6 +36,8 @@ class _FakeEngine extends InstallEngine {
   UpdatePlan? plan;
   bool? skipPrivilegedSteps;
   Object? uninstallError;
+  EngineResult installResult = const EngineResult(ok: true);
+  EngineResult uninstallResult = const EngineResult(ok: true);
 
   @override
   Future<EngineResult> install(
@@ -47,7 +50,7 @@ class _FakeEngine extends InstallEngine {
     this.options = options;
     this.plan = plan;
     this.skipPrivilegedSteps = skipPrivilegedSteps;
-    return const EngineResult(ok: true);
+    return installResult;
   }
 
   @override
@@ -57,7 +60,7 @@ class _FakeEngine extends InstallEngine {
     required ProgressSink sink,
   }) async {
     if (uninstallError != null) throw uninstallError!;
-    return const EngineResult(ok: true);
+    return uninstallResult;
   }
 }
 
@@ -108,7 +111,7 @@ class _FakeTargetInspector implements InstallTargetInspector {
 Future<void> _pumpShell(
   WidgetTester tester, {
   Future<InstalledInfo?> Function()? installedInfoReader,
-  Future<bool> Function({required bool autoStart, required bool autoUninstall})?
+  Future<int?> Function({required bool autoStart, required bool autoUninstall})?
   elevationRequester,
   bool elevated = false,
   InstallEngine Function()? engineFactory,
@@ -116,6 +119,7 @@ Future<void> _pumpShell(
   bool Function(String dir)? existingAppChecker,
   SetupArgs? args,
   void Function()? protectedSessionValidator,
+  void Function(int code)? exitHandler,
 }) async {
   final session = Directory.systemTemp.createTempSync('auradsp-flow-session-');
   addTearDown(() => session.deleteSync(recursive: true));
@@ -142,6 +146,7 @@ Future<void> _pumpShell(
         // INS-60：校验认真实令牌，CI runner 令牌可能已提权；
         // widget 测试默认桩掉，显式传 validator 的用例不受影响。
         protectedSessionValidator: protectedSessionValidator ?? () {},
+        exitHandler: exitHandler,
       ),
     ),
   );
@@ -259,7 +264,7 @@ void main() {
         elevationRequester:
             ({required autoStart, required autoUninstall}) async {
               elevationCalls++;
-              return false;
+              return null;
             },
         engineFactory: () => engine,
         targetInspector: inspector,
@@ -302,7 +307,7 @@ void main() {
       elevationRequester:
           ({required autoStart, required autoUninstall}) async {
             elevationCalls++;
-            return false;
+            return null;
           },
       engineFactory: () => engine,
       targetInspector: inspector,
@@ -339,7 +344,7 @@ void main() {
         tester,
         installedInfoReader: () async => null,
         elevationRequester:
-            ({required autoStart, required autoUninstall}) async => false,
+            ({required autoStart, required autoUninstall}) async => null,
         engineFactory: () => engine,
         targetInspector: inspector,
         existingAppChecker: (_) => false,
@@ -386,7 +391,7 @@ void main() {
         allUsers: true,
       ),
       elevationRequester:
-          ({required autoStart, required autoUninstall}) async => false,
+          ({required autoStart, required autoUninstall}) async => null,
       engineFactory: () => engine,
       targetInspector: inspector,
       protectedSessionValidator: () {},
@@ -418,11 +423,12 @@ void main() {
       ..writeAsStringSync('{broken');
     final engine = _FakeEngine(args: SetupArgs.parse([]), wizard: _wizard);
     var readerCalls = 0;
+    final exits = <int>[];
     await _pumpShell(
       tester,
       args: SetupArgs.parse([
         '--session-dir',
-        session.path,
+        '',
         '--resume-options',
         resume.path,
         '--elevated',
@@ -434,12 +440,50 @@ void main() {
       },
       engineFactory: () => engine,
       protectedSessionValidator: () {},
+      exitHandler: exits.add,
     );
 
     expect(readerCalls, 0);
     expect(engine.options, isNull);
+    // 交互提权续跑（无 --silent）显示错误页，不静默退出。
+    expect(exits, isEmpty);
     expect(find.text('Something went wrong'), findsOneWidget);
-    expect(find.textContaining('resume'), findsOneWidget);
+  });
+
+  testWidgets('silent corrupt elevated resume exits 1 without error page', (
+    tester,
+  ) async {
+    final session = Directory.systemTemp.createTempSync('auradsp-resume-');
+    addTearDown(() => session.deleteSync(recursive: true));
+    final resume = File('${session.path}\\resume_options.json')
+      ..writeAsStringSync('{broken');
+    final engine = _FakeEngine(args: SetupArgs.parse([]), wizard: _wizard);
+    var readerCalls = 0;
+    final exits = <int>[];
+    await _pumpShell(
+      tester,
+      args: SetupArgs.parse([
+        '--session-dir',
+        '',
+        '--resume-options',
+        resume.path,
+        '--elevated',
+        '--auto-start',
+        '--silent',
+      ]),
+      installedInfoReader: () async {
+        readerCalls++;
+        return null;
+      },
+      engineFactory: () => engine,
+      protectedSessionValidator: () {},
+      exitHandler: exits.add,
+    );
+
+    expect(readerCalls, 0);
+    expect(engine.options, isNull);
+    expect(exits, [kExitFailure]);
+    expect(find.text('Something went wrong'), findsNothing);
   });
 
   testWidgets('elevated auto-start without resume state fails closed', (
@@ -450,20 +494,107 @@ void main() {
     // 引导壳已在源头拦截缺文件，此处为向导侧第二道门。
     final engine = _FakeEngine(args: SetupArgs.parse([]), wizard: _wizard);
     var readerCalls = 0;
+    final exits = <int>[];
     await _pumpShell(
       tester,
-      args: SetupArgs.parse(const ['--elevated', '--auto-start']),
+      args: SetupArgs.parse(const [
+        '--elevated',
+        '--auto-start',
+        '--session-dir',
+        '',
+      ]),
       installedInfoReader: () async {
         readerCalls++;
         return null;
       },
       engineFactory: () => engine,
       protectedSessionValidator: () {},
+      exitHandler: exits.add,
     );
 
     expect(readerCalls, 0);
     expect(engine.options, isNull);
+    expect(exits, isEmpty);
     expect(find.text('Something went wrong'), findsOneWidget);
+  });
+
+  testWidgets('elevated auto-start install shows finish page instead of exiting', (
+    tester,
+  ) async {
+    final engine = _FakeEngine(args: SetupArgs.parse([]), wizard: _wizard);
+    final exits = <int>[];
+    await _pumpShell(
+      tester,
+      args: SetupArgs.parse(['--auto-start', '--session-dir', '']),
+      installedInfoReader: () async => null,
+      elevated: true,
+      engineFactory: () => engine,
+      exitHandler: exits.add,
+    );
+
+    expect(engine.options, isNotNull);
+    expect(exits, isEmpty);
+    expect(find.text('Installation complete'), findsOneWidget);
+  });
+
+  testWidgets('elevated auto-uninstall shows finish page instead of exiting', (
+    tester,
+  ) async {
+    final temp = Directory.systemTemp.createTempSync('auradsp-uninstall-');
+    addTearDown(() => temp.deleteSync(recursive: true));
+    final setupExe = '${temp.path}\\uninstall.exe';
+    File(setupExe).writeAsStringSync('setup');
+    File('${temp.path}\\install_manifest.json')
+        .writeAsStringSync(_manifest(temp.path).encode());
+    final engine = _FakeEngine(args: SetupArgs.parse([]), wizard: _wizard);
+    final exits = <int>[];
+    await _pumpShell(
+      tester,
+      args: SetupArgs.parse([
+        '--auto-uninstall',
+        '--mode',
+        'uninstall',
+        '--setup-exe',
+        setupExe,
+        '--session-dir',
+        temp.path,
+      ]),
+      elevated: true,
+      engineFactory: () => engine,
+      exitHandler: exits.add,
+    );
+
+    expect(exits, isEmpty);
+    expect(find.text('Uninstall complete'), findsOneWidget);
+  });
+
+  testWidgets('interactive auto-start target access error shows error page', (
+    tester,
+  ) async {
+    final temp = Directory.systemTemp.createTempSync('auradsp-flow-');
+    addTearDown(() => temp.deleteSync(recursive: true));
+    final inspector = _FakeTargetInspector()
+      ..writeError = const FileSystemException(
+        'denied',
+        'probe',
+        OSError('denied', 5),
+      );
+    final engine = _FakeEngine(args: SetupArgs.parse([]), wizard: _wizard);
+    final exits = <int>[];
+    await _pumpShell(
+      tester,
+      args: SetupArgs.parse(['--auto-start', '--session-dir', '']),
+      installedInfoReader: () async => null,
+      elevated: true,
+      engineFactory: () => engine,
+      targetInspector: inspector,
+      exitHandler: exits.add,
+    );
+
+    expect(engine.options, isNull);
+    expect(exits, isEmpty);
+    expect(find.text('Something went wrong'), findsOneWidget);
+    expect(find.textContaining(defaultInstallDir(false)), findsOneWidget);
   });
 
   testWidgets('elevation exception clears waiting state and shows error', (
@@ -518,7 +649,7 @@ void main() {
         elevationRequester:
             ({required autoStart, required autoUninstall}) async {
               elevationCalls++;
-              return false;
+              return null;
             },
         engineFactory: () => engine,
         targetInspector: inspector,
@@ -623,5 +754,222 @@ void main() {
     await _pumpFrames(tester);
     expect(find.text('Something went wrong'), findsOneWidget);
     expect(find.textContaining('uninstall engine exploded'), findsOneWidget);
+  });
+
+  testWidgets('silent install exits 0 on success', (tester) async {
+    final engine = _FakeEngine(args: SetupArgs.parse([]), wizard: _wizard);
+    final exits = <int>[];
+    await _pumpShell(
+      tester,
+      args: SetupArgs.parse(['--silent', '--session-dir', '']),
+      installedInfoReader: () async => null,
+      elevated: true,
+      engineFactory: () => engine,
+      exitHandler: exits.add,
+    );
+
+    expect(engine.options, isNotNull);
+    expect(exits, [kExitSuccess]);
+  });
+
+  testWidgets('silent install exits 2 on degraded result', (tester) async {
+    final engine = _FakeEngine(args: SetupArgs.parse([]), wizard: _wizard)
+      ..installResult = const EngineResult(
+        ok: true,
+        degradedReasons: ['privileged-steps-skipped'],
+      );
+    final exits = <int>[];
+    await _pumpShell(
+      tester,
+      args: SetupArgs.parse(['--silent', '--session-dir', '']),
+      installedInfoReader: () async => null,
+      elevated: true,
+      engineFactory: () => engine,
+      exitHandler: exits.add,
+    );
+
+    expect(exits, [kExitDegraded]);
+  });
+
+  testWidgets('silent install exits 3 on reboot required', (tester) async {
+    final engine = _FakeEngine(args: SetupArgs.parse([]), wizard: _wizard)
+      ..installResult = const EngineResult(ok: true, rebootRequired: true);
+    final exits = <int>[];
+    await _pumpShell(
+      tester,
+      args: SetupArgs.parse(['--silent', '--session-dir', '']),
+      installedInfoReader: () async => null,
+      elevated: true,
+      engineFactory: () => engine,
+      exitHandler: exits.add,
+    );
+
+    expect(exits, [kExitRebootRequired]);
+  });
+
+  testWidgets('silent install exits 1 on failure', (tester) async {
+    final engine = _FakeEngine(args: SetupArgs.parse([]), wizard: _wizard)
+      ..installResult = const EngineResult(ok: false, error: 'boom');
+    final exits = <int>[];
+    await _pumpShell(
+      tester,
+      args: SetupArgs.parse(['--silent', '--session-dir', '']),
+      installedInfoReader: () async => null,
+      elevated: true,
+      engineFactory: () => engine,
+      exitHandler: exits.add,
+    );
+
+    expect(exits, [kExitFailure]);
+  });
+
+  testWidgets('silent elevation success propagates child exit code', (
+    tester,
+  ) async {
+    final engine = _FakeEngine(args: SetupArgs.parse([]), wizard: _wizard);
+    final exits = <int>[];
+    await _pumpShell(
+      tester,
+      args: SetupArgs.parse(['--silent', '--session-dir', '']),
+      installedInfoReader: () async => null,
+      elevationRequester:
+          ({required autoStart, required autoUninstall}) async =>
+              kExitRebootRequired,
+      engineFactory: () => engine,
+      exitHandler: exits.add,
+    );
+
+    expect(engine.options, isNull);
+    expect(exits, [kExitRebootRequired]);
+  });
+
+  testWidgets('silent elevation denied with inaccessible target exits 4', (
+    tester,
+  ) async {
+    final engine = _FakeEngine(args: SetupArgs.parse([]), wizard: _wizard);
+    final inspector = _FakeTargetInspector()
+      ..writeError = const FileSystemException(
+        'denied',
+        'probe',
+        OSError('denied', 5),
+      );
+    final exits = <int>[];
+    await _pumpShell(
+      tester,
+      args: SetupArgs.parse(['--silent', '--session-dir', '']),
+      installedInfoReader: () async => null,
+      elevationRequester:
+          ({required autoStart, required autoUninstall}) async => null,
+      engineFactory: () => engine,
+      targetInspector: inspector,
+      exitHandler: exits.add,
+    );
+
+    expect(engine.options, isNull);
+    expect(exits, [kExitElevationRequired]);
+  });
+
+  testWidgets('silent elevation exception exits 1', (tester) async {
+    final engine = _FakeEngine(args: SetupArgs.parse([]), wizard: _wizard);
+    final exits = <int>[];
+    await _pumpShell(
+      tester,
+      args: SetupArgs.parse(['--silent', '--session-dir', '']),
+      installedInfoReader: () async => null,
+      elevationRequester: ({required autoStart, required autoUninstall}) async {
+        throw StateError('elevate exploded');
+      },
+      engineFactory: () => engine,
+      exitHandler: exits.add,
+    );
+
+    expect(engine.options, isNull);
+    expect(exits, [kExitFailure]);
+    expect(find.text('Something went wrong'), findsNothing);
+  });
+
+  testWidgets('silent uninstall exits 1 when manifest is missing', (
+    tester,
+  ) async {
+    final temp = Directory.systemTemp.createTempSync('auradsp-uninstall-');
+    addTearDown(() => temp.deleteSync(recursive: true));
+    final engine = _FakeEngine(args: SetupArgs.parse([]), wizard: _wizard);
+    final exits = <int>[];
+    await _pumpShell(
+      tester,
+      args: SetupArgs.parse([
+        '--mode',
+        'uninstall',
+        '--silent',
+        '--setup-exe',
+        '${temp.path}\\uninstall.exe',
+        '--session-dir',
+        '',
+      ]),
+      engineFactory: () => engine,
+      exitHandler: exits.add,
+    );
+
+    expect(exits, [kExitFailure]);
+  });
+
+  testWidgets('silent uninstall exits 2 on degraded result', (tester) async {
+    final temp = Directory.systemTemp.createTempSync('auradsp-uninstall-');
+    addTearDown(() => temp.deleteSync(recursive: true));
+    final setupExe = '${temp.path}\\uninstall.exe';
+    File(setupExe).writeAsStringSync('setup');
+    File('${temp.path}\\install_manifest.json')
+        .writeAsStringSync(_manifest(temp.path).encode());
+    final engine = _FakeEngine(args: SetupArgs.parse([]), wizard: _wizard)
+      ..uninstallResult = const EngineResult(
+        ok: true,
+        degradedReasons: ['vaio-manual-remedy-pending'],
+      );
+    final exits = <int>[];
+    await _pumpShell(
+      tester,
+      args: SetupArgs.parse([
+        '--mode',
+        'uninstall',
+        '--silent',
+        '--setup-exe',
+        setupExe,
+        '--session-dir',
+        '',
+      ]),
+      elevated: true,
+      engineFactory: () => engine,
+      exitHandler: exits.add,
+    );
+
+    expect(exits, [kExitDegraded]);
+  });
+
+  testWidgets('silent elevation never shows the awaiting-UAC overlay', (
+    tester,
+  ) async {
+    final completer = Completer<int?>();
+    final exits = <int>[];
+    await _pumpShell(
+      tester,
+      args: SetupArgs.parse(['--silent', '--session-dir', '']),
+      installedInfoReader: () async => null,
+      elevationRequester:
+          ({required autoStart, required autoUninstall}) => completer.future,
+      exitHandler: exits.add,
+    );
+
+    expect(
+      find.text(
+        'Waiting for Windows administrator approval... '
+        'Please click Yes in the UAC prompt.',
+      ),
+      findsNothing,
+      reason: '静默模式无窗口，不得渲染等待授权遮罩',
+    );
+    expect(exits, isEmpty);
+    completer.complete(kExitElevationRequired);
+    await _pumpFrames(tester);
+    expect(exits, [kExitElevationRequired]);
   });
 }

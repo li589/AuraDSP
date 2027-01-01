@@ -37,8 +37,9 @@ object WatchDaemonClient {
 
     /** 与守护进程 WatchDaemon.PROTO_VERSION 同步递增（AND-22）。
      *  2 = 对端 uid 鉴权（AND-01）：守护进程启动参数带本进程 uid，且只认这个 uid 的连接。
-     *  3 = 包巡检比较完整 UID，卸载重装后的旧守护进程自行退出（finding-20）。 */
-    private const val DAEMON_PROTO = 3
+     *  3 = 包巡检比较完整 UID，卸载重装后的旧守护进程自行退出（finding-20）。
+     *  4 = 会话段头兼容 AudioTrack clients（A-05）。 */
+    private const val DAEMON_PROTO = 4
 
     data class Reply(val ok: Boolean, val json: JSONObject?)
 

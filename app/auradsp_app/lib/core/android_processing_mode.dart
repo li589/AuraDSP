@@ -9,7 +9,11 @@ enum AndroidProcessingMode {
   /// Rootless 独占：全局捕获 + 原声静音 + 换流输出。
   rootlessExclusive('rootless'),
 
-  /// Rootless + Shizuku：会话感知、per-app 捕获白名单、授权自动化。
+  /// Rootless 附加：全局捕获 + 逐会话静音原声（系统内置 AudioEffect），
+  /// 处理声走普通媒体流；不依赖 Shizuku，兼容 RootlessJamesDSP 的 rootless 思路。
+  rootlessAttach('rootless_attach'),
+
+  /// Rootless + Shizuku：会话感知、per-app 捕获白名单 + 逐会话静音原声、授权自动化。
   rootlessShizuku('rootless_shizuku'),
 
   /// Root 经典：session 0 全局效果（模块 + su attach）。
@@ -37,6 +41,10 @@ enum AndroidProcessingMode {
 
   bool get requiresShizuku => this == rootlessShizuku;
 
+  /// 捕获后是否逐会话静音原声（附加 / Shizuku）；独占走流音量压零，不走这里。
+  bool get mutesSessions =>
+      this == rootlessAttach || this == rootlessShizuku;
+
   /// 一级分组 id（设置页两层选择：Rootless / Root）。
   static const familyRootless = 'rootless';
   static const familyRoot = 'root';
@@ -48,7 +56,12 @@ enum AndroidProcessingMode {
   static List<AndroidProcessingMode> modesOf(String family) =>
       family == familyRoot
           ? const [rootClassic, rootEnhanced]
-          : const [rootlessExclusive, rootlessShizuku, systemFx];
+          : const [
+              rootlessExclusive,
+              rootlessAttach,
+              rootlessShizuku,
+              systemFx,
+            ];
 
   /// 处理是否在跑的判据（powerOn 语义分流）：
   /// Rootless 捕获两模式看捕获泵；系统全局看 DP attach；Root 两模式看效果 attach。
@@ -70,6 +83,7 @@ class ModeProbeResult {
     this.shizukuInstalled = false,
     this.shizukuRunning = false,
     this.shizukuGranted = false,
+    this.dumpGranted = false,
   });
 
   final bool rootAvailable;
@@ -77,6 +91,9 @@ class ModeProbeResult {
   final bool shizukuInstalled;
   final bool shizukuRunning;
   final bool shizukuGranted;
+
+  /// 是否已持有 DUMP 权限（直读 audio_policy 会话表，用于逐会话静音原声）。
+  final bool dumpGranted;
 
   /// 运行前真实就绪条件（捕获启动前检查）；与「是否允许进入该模式」区分：
   /// 已安装即可进入设置页的 Shizuku 引导块，由用户启动/授权后再真正就绪。
@@ -112,6 +129,9 @@ class AndroidModeResolver {
   ModeAvailability availability(AndroidProcessingMode mode) {
     switch (mode) {
       case AndroidProcessingMode.rootlessExclusive:
+      case AndroidProcessingMode.rootlessAttach:
+        // 附加模式不强制依赖 Shizuku/DUMP：有 DUMP 或控制会话广播即可
+        // 静音原声，缺权限时由设置页提示并允许一键 Shizuku 授权/ADB 指引。
         return ModeAvailability(mode, ModeUnavailableReason.none);
       case AndroidProcessingMode.rootlessShizuku:
         // 可选条件只看是否已安装：未运行/未授权由模式页的引导块

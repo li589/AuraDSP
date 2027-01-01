@@ -28,6 +28,7 @@ inline void seedMetadataFromScan(PluginMetadata& dst, const PluginMetadata& src)
     dst.description = src.description;
     dst.format = src.format;
     dst.is64Bit = src.is64Bit;
+    dst.binaryArch = src.binaryArch;
     dst.latency = 0;
     dst.isCompatible = true;
     dst.errorMessage.clear();

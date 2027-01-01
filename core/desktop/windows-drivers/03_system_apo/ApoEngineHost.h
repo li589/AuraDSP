@@ -41,6 +41,7 @@ class ApoEngineHost {
         int32_t mode = 0;
         bool fillValid = false;
         int32_t fill = 0;
+        UINT32 channelMask = 0;
     };
 
     // LockForProcess 尾调用。成功（抢到座位且引擎就绪）返回 true；
@@ -172,6 +173,13 @@ class ApoEngineHost {
     bool adapt_ = false;  // engCh_ != streamCh_：需要 gather/scatter
     float* inBuf_ = nullptr;   // kMaxBlock * max(streamCh_, 2)
     float* outBuf_ = nullptr;
+    // 端点流按 Windows dwChannelMask 位序排列；引擎规范序与 Windows 位序
+    // 在 7/8 宽（如 7.1 surround 的 BL/BR 与 SL/SR）不同，进出边界显式置换。
+    UINT32 streamMask_ = 0;
+    bool streamPermute_ = false;
+    int streamWinToEng_[8] = {0, 1, 2, 3, 4, 5, 6, 7};
+    float* maskInBuf_ = nullptr;   // kMaxBlock * streamCh_（仅置换时分配）
+    float* maskOutBuf_ = nullptr;
 
     // 生效宽决议（第四十六轮 S2）：推翻「流声道是几何真相、
     // 压过 channels.count」的旧决议——引擎宽 = min{流宽，

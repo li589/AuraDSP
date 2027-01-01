@@ -22,20 +22,26 @@ class _InputLayer extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Row(
-              children: [
-                Icon(Icons.input_rounded, size: 15, color: p.accent),
-                const SizedBox(width: AuraSpace.xs),
-                Text(l.inputLayerTitle,
-                    style: sectionOf(p, color: p.text)),
-                const SizedBox(width: AuraSpace.xs),
-                // 第四十四轮 S2（user 裁定）：VAIO 输入指引（简化
-                // 版）自子面板末行移入本气泡；ASIO 指引同型移入。
-                InfoBadge(
-                    message: model.pipelineInput == AudioModes.inputVaio
-                        ? l.ioVaioGuideShort
-                        : l.tooltipInputWasapi),
-              ],
+            Expanded(
+              child: Row(
+                children: [
+                  Icon(Icons.input_rounded, size: 15, color: p.accent),
+                  const SizedBox(width: AuraSpace.xs),
+                  Flexible(
+                    child: Text(l.inputLayerTitle,
+                        style: sectionOf(p, color: p.text),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis),
+                  ),
+                  const SizedBox(width: AuraSpace.xs),
+                  // 第四十四轮 S2（user 裁定）：VAIO 输入指引（简化
+                  // 版）自子面板末行移入本气泡；ASIO 指引同型移入。
+                  InfoBadge(
+                      message: model.pipelineInput == AudioModes.inputVaio
+                          ? l.ioVaioGuideShort
+                          : l.tooltipInputWasapi),
+                ],
+              ),
             ),
             AuraSwitch(
               value: enabled,
@@ -104,6 +110,140 @@ class _WasapiInputSubpanel extends StatelessWidget {
     // 输入已断链。不改状态、不改合成矩阵。
     final overriddenByVaio = model.pipelineChain == PipelineChain.vaio;
 
+    final inputDeviceLabel = SizedBox(
+      width: context.isCompactWidth ? 72 : 104, // UX-SET-27
+      child: Text(l.inputDeviceLabel,
+          style: labelOf(p, size: 12, color: p.textDim)),
+    );
+    final inputDeviceDropdown = Expanded(
+      child: AuraDropdown<String>(
+        value: selectedValue,
+        items: [
+          DropdownMenuItem<String>(
+            value: '',
+            child: Row(
+              children: [
+                Icon(Icons.auto_mode_rounded,
+                    size: 14,
+                    color: curDev.isEmpty ? p.accent : p.textDim),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    l.defaultInputDevice,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: curDev.isEmpty ? p.accent : p.text,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 4, vertical: 1),
+                  decoration: BoxDecoration(
+                    color: curDev.isEmpty
+                        ? p.accent.withValues(alpha: 0.15)
+                        : p.hairline.withValues(alpha: 0.3),
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                  child: Text(
+                    l.tagLoopback,
+                    style: TextStyle(
+                      fontSize: 9,
+                      color: curDev.isEmpty ? p.accent : p.textDim,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (curDev.isNotEmpty && matched == null)
+            DropdownMenuItem<String>(
+              value: curDev,
+              child: Row(
+                children: [
+                  Icon(Icons.link_off_rounded,
+                      size: 14, color: p.warning),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      l.setOfflineSuffix(_formatOfflineDeviceName(l, curDev, inputs)),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: p.warning,
+                        fontStyle: FontStyle.italic,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          for (final item in inputs)
+            DropdownMenuItem<String>(
+              value: item.id.isNotEmpty ? item.id : item.name,
+              child: Row(
+                children: [
+                  Icon(
+                    _getAudioDeviceIcon(item.name,
+                        isRender: item.isRender),
+                    size: 14,
+                    color: (item.id == curDev || item.name == curDev)
+                        ? p.accent
+                        : p.textDim,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      item.friendlyName,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: (item.id == curDev || item.name == curDev)
+                            ? p.accent
+                            : p.text,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 4, vertical: 1),
+                    decoration: BoxDecoration(
+                      color: (item.id == curDev || item.name == curDev)
+                          ? p.accent.withValues(alpha: 0.15)
+                          : p.hairline.withValues(alpha: 0.3),
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                    child: Text(
+                      item.isRender
+                          ? l.tagLoopback
+                          : l.tagRecording,
+                      style: TextStyle(
+                        fontSize: 9,
+                        color: (item.id == curDev || item.name == curDev)
+                            ? p.accent
+                            : p.textDim,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+        hint: inputs.isEmpty ? l.ioNoInputDevices : null,
+        onChanged: overriddenByVaio
+            ? null
+            : (v) {
+                if (v != null) model.setPipelineInputDevice(v);
+              },
+      ),
+    );
+    final inputDeviceRefresh = AuraChip(
+      l.ioRefreshDevice,
+      icon: Icons.refresh_rounded,
+      onTap: () => model.refreshAudioDevices(),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -111,145 +251,27 @@ class _WasapiInputSubpanel extends StatelessWidget {
           _InfoRow(l.inputDeviceLabel, l.ioInputOverriddenByVaio),
           const SizedBox(height: AuraSpace.xs),
         ],
-        Row(
-          children: [
-            SizedBox(
-              width: context.isCompactWidth ? 72 : 104, // UX-SET-27
-              child: Text(l.inputDeviceLabel,
-                  style: labelOf(p, size: 12, color: p.textDim)),
-            ),
-            Expanded(
-              child: AuraDropdown<String>(
-                value: selectedValue,
-                items: [
-                  DropdownMenuItem<String>(
-                    value: '',
-                    child: Row(
-                      children: [
-                        Icon(Icons.auto_mode_rounded,
-                            size: 14,
-                            color: curDev.isEmpty ? p.accent : p.textDim),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            l.defaultInputDevice,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: curDev.isEmpty ? p.accent : p.text,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 4, vertical: 1),
-                          decoration: BoxDecoration(
-                            color: curDev.isEmpty
-                                ? p.accent.withValues(alpha: 0.15)
-                                : p.hairline.withValues(alpha: 0.3),
-                            borderRadius: BorderRadius.circular(3),
-                          ),
-                          child: Text(
-                            l.tagLoopback,
-                            style: TextStyle(
-                              fontSize: 9,
-                              color: curDev.isEmpty ? p.accent : p.textDim,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (curDev.isNotEmpty && matched == null)
-                    DropdownMenuItem<String>(
-                      value: curDev,
-                      child: Row(
-                        children: [
-                          Icon(Icons.link_off_rounded,
-                              size: 14, color: p.warning),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              l.setOfflineSuffix(_formatOfflineDeviceName(l, curDev, inputs)),
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: p.warning,
-                                fontStyle: FontStyle.italic,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  for (final item in inputs)
-                    DropdownMenuItem<String>(
-                      value: item.id.isNotEmpty ? item.id : item.name,
-                      child: Row(
-                        children: [
-                          Icon(
-                            _getAudioDeviceIcon(item.name,
-                                isRender: item.isRender),
-                            size: 14,
-                            color: (item.id == curDev || item.name == curDev)
-                                ? p.accent
-                                : p.textDim,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              item.friendlyName,
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: (item.id == curDev || item.name == curDev)
-                                    ? p.accent
-                                    : p.text,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 4, vertical: 1),
-                            decoration: BoxDecoration(
-                              color: (item.id == curDev || item.name == curDev)
-                                  ? p.accent.withValues(alpha: 0.15)
-                                  : p.hairline.withValues(alpha: 0.3),
-                              borderRadius: BorderRadius.circular(3),
-                            ),
-                            child: Text(
-                              item.isRender
-                                  ? l.tagLoopback
-                                  : l.tagRecording,
-                              style: TextStyle(
-                                fontSize: 9,
-                                color: (item.id == curDev || item.name == curDev)
-                                    ? p.accent
-                                    : p.textDim,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                ],
-                hint: inputs.isEmpty ? l.ioNoInputDevices : null,
-                onChanged: overriddenByVaio
-                    ? null
-                    : (v) {
-                        if (v != null) model.setPipelineInputDevice(v);
-                      },
-              ),
-            ),
-            const SizedBox(width: AuraSpace.xs),
-            AuraChip(
-              l.ioRefreshDevice,
-              icon: Icons.refresh_rounded,
-              onTap: () => model.refreshAudioDevices(),
-            ),
-          ],
-        ),
+        if (context.isCompactWidth) ...[
+          Row(
+            children: [
+              inputDeviceLabel,
+              inputDeviceDropdown,
+            ],
+          ),
+          const SizedBox(height: AuraSpace.xs),
+          Align(
+            alignment: Alignment.centerRight,
+            child: inputDeviceRefresh,
+          ),
+        ] else
+          Row(
+            children: [
+              inputDeviceLabel,
+              inputDeviceDropdown,
+              const SizedBox(width: AuraSpace.xs),
+              inputDeviceRefresh,
+            ],
+          ),
         // 输入设备格式行（2026-12-02 user 要求，与输出行同格
         // 式）：显示所选设备在系统中的实际格式（设备扫描的默
         // 认格式 rate/ch），让用户知道系统给这个设备的采样率

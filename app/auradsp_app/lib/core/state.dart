@@ -59,6 +59,7 @@ import 'ports/null_ports.dart';
 import 'presets.dart';
 import 'session_memory.dart';
 import 'vaio_boot_guard.dart';
+import 'vaio_reboot_state.dart';
 import 'state/engine_connect_retry.dart';
 import 'theme.dart';
 import 'visualizer_types.dart';
@@ -179,12 +180,14 @@ class AppModel extends ChangeNotifier {
   String? fatalMsg;
   EngineInfo? info;
 
-  /// 设备实际采样率（插件延迟、IR 时长等「样本 → 毫秒」换算的唯一依据）。
-  /// 引擎创建后固定不变；info 尚未就绪时回退 48k。
-  ///
-  /// Android 没有本地输出设备（上报 0），引擎按捕获率 48k 建——这里必须
-  /// 回同一个值，否则采样率换算（EQ 网格、IR 时长）会按 0 或配置值算错。
-  int get deviceRate {
+  /// 输出设备当前实际采样率（设备切换/回落后由 outputInfo / vaiostatus 刷新）。
+  /// 与 [engineRate] 可能不同：本地捕获链输出设备拒绝引擎率回落原生率时，
+  /// 引擎仍按 engineRate 处理，泵写设备前重采样。
+  int get outputDeviceRate {
+    if (vaioActive) {
+      final sr = (vaioInfo['sr'] as num?)?.toInt() ?? 0;
+      if (sr > 0) return sr;
+    }
     final negotiated = info?.deviceRate ?? 0;
     if (negotiated > 0) return negotiated;
     if (PlatformProfile.supportsAppAudioCapture) return kAndroidCaptureRate;
@@ -193,14 +196,25 @@ class AppModel extends ChangeNotifier {
     return info == null ? 48000 : 0;
   }
 
+  /// DSP 采样率（插件延迟、IR 时长等「样本 → 毫秒」换算的唯一依据）。
+  /// 本地捕获链输出设备回落原生率时仍按引擎率换算；VAIO 桥激活时
+  /// 桥内引擎按物理输出 mix 率运行（status.sr），优先该真值。
+  int get deviceRate => engineRate;
+
   /// EQ 建模必须使用的采样率：协商后的实际引擎采样率。
   ///
   /// `config.sampleRate` 只是发给设备的请求值，设备可能拒绝并回退到原生采样率。
   /// 频率网格、曲线钳位和响应探针都必须用实际值，否则三者在不同的采样率假设下
   /// 各自为政。info 尚未就绪时暂时用配置值，`ready` 事件到达后会按实际值重建。
   int get engineRate {
-    final negotiated = info?.deviceRate ?? 0;
+    if (vaioActive) {
+      final sr = (vaioInfo['sr'] as num?)?.toInt() ?? 0;
+      if (sr > 0) return sr;
+    }
+    final negotiated = info?.engineRate ?? 0;
     if (negotiated > 0) return negotiated;
+    final dev = info?.deviceRate ?? 0;
+    if (dev > 0) return dev;
     // P3（2026-12-06）：Root 模式下 DSP 跑在效果 HAL 进程，引擎实际按
     // 系统会话的率在处理（可能被系统换到 44.1k/96k）。会话遥测是唯一
     // 真值，必须先于平台常量判定——否则「已按 96k 处理」时界面仍报 48k。
@@ -825,6 +839,11 @@ class AppModel extends ChangeNotifier {
   Map<String, String> linuxSinkDescriptions = const {};
   String linuxVirtualSinkName = '';
   Map<String, dynamic> vaioInfo = {};
+  // WIN-41（2026-12-28）：VAIO 输出端点回落状态（桥 status 解析）。
+  bool vaioEndpointFallback = false;
+  String vaioRequestedEndpoint = '';
+  String vaioFallbackReason = '';
+  String lastVaioFallbackKey = '';
   Map<String, dynamic> vaioDetectInfo = {};
 
   /// 桥失败通知去重锚（全面复审 S1，VAIO-5/ASIO-3）：桥状态以约
@@ -851,6 +870,12 @@ class AppModel extends ChangeNotifier {
   /// 最近一次 VAIO 安装/卸载「脚本报成功但复检不符」标记：通知层
   /// 据此改走未生效诚实文案（setVaioInstall/UninstallUnverified）。
   bool vaioActionUnverified = false;
+
+  /// AuraVAIO 驱动已安装/卸载但需重启才完全生效（脚本退出码 8，
+  /// 或 detect 报 rebootPending）。为真时驱动卡显「需要重启」并
+  /// 置灰安装/卸载按钮，重启后由 detect 的 uptime 回推自动清除。
+  bool vaioRebootPending = false;
+  int vaioRebootUptimeMs = 0;
 
   // ADR-009 范式与细分项快捷 getter
   String get modeCategory => config.modeCategory;
@@ -1714,6 +1739,17 @@ class AppModel extends ChangeNotifier {
   /// 部分应用（坏节跳过）不得把半应用状态固化进会话。
   bool _isApplyingPreset = false;
 
+  /// 预设/会话回填期间抑制「改空间参数自动切自定义」：apply 会依次
+  /// 调用 setSpatialMix 等 setter，若此时把 spatial.style 改成 3，
+  /// 预设档（影院/定位/中性）与指纹都会被改坏。嵌套计数防重入。
+  int _presetApplyScopeDepth = 0;
+  bool get spatialCustomAutoSuppressed =>
+      _presetApplyScopeDepth > 0 || _isApplyingPreset || _isReplayingSession;
+  void enterPresetApplyScope() => _presetApplyScopeDepth++;
+  void exitPresetApplyScope() {
+    if (_presetApplyScopeDepth > 0) _presetApplyScopeDepth--;
+  }
+
   /// RV18-APP-04：会话回放代际。await 窗口后只有最新一代继续下发，
   /// 旧一代不得复活旧 profile/清掉新一代的回放标志。
   int _replayGeneration = 0;
@@ -2034,6 +2070,11 @@ class AppModel extends ChangeNotifier {
   @visibleForTesting
   final List<Map<String, dynamic>> sentSourceCommandsForTesting = [];
 
+  /// testing 模式记录管线/桥类 viz 生产命令（capturemode/vaiomode/
+  /// asiomode/vbmode 等），供测试源结束后恢复捕获链等链路断言。
+  @visibleForTesting
+  final List<Map<String, dynamic>> sentPipelineCommandsForTesting = [];
+
   @visibleForTesting
   int get debugSourceReqId => _sourceReqId;
 
@@ -2135,16 +2176,24 @@ class AppModel extends ChangeNotifier {
             config.headTrackerPort <= 65535
         ? config.headTrackerPort
         : 4242;
-    // 存量 audioMode 归一化到当前平台合法集（未知回平台默认并落盘）。
-    audioMode = AudioModes.normalize(config.audioMode);
-    final normalizedCat = AudioModes.categoryForMode(audioMode);
-    if (audioMode != config.audioMode ||
-        (normalizedCat == AudioModes.categoryPlatform &&
-            config.modeCategory != normalizedCat)) {
+    // 存量 audioMode 归一化到当前平台合法集，并收口范式类别一致性
+    // （2026-12-29 owner 第一批反馈：旧默认 sysapo × pipeline 混合态
+    // 让状态层按 APO 能力/影子运行而界面仍显示管线范式）。
+    final modeFix = AudioModes.reconcileMode(
+      audioMode: config.audioMode,
+      modeCategory: config.modeCategory,
+      attachmentMode: config.attachmentMode,
+      pipelineInput: config.pipelineInput,
+      pipelineOutput: config.pipelineOutput,
+      asioFlavor: config.asioFlavor,
+    );
+    audioMode = modeFix.audioMode;
+    if (config.audioMode != audioMode ||
+        config.modeCategory != modeFix.modeCategory ||
+        config.asioFlavor != modeFix.asioFlavor) {
       config.audioMode = audioMode;
-      if (normalizedCat == AudioModes.categoryPlatform) {
-        config.modeCategory = normalizedCat;
-      }
+      config.modeCategory = modeFix.modeCategory;
+      config.asioFlavor = modeFix.asioFlavor;
       ConfigManager.save(config);
     }
     if (!testing) {
@@ -2174,6 +2223,13 @@ class AppModel extends ChangeNotifier {
           'vaio-guard: previous session ended uncleanly with the '
           'VAIO bridge running; autostart will be skipped once',
         );
+      }
+      if (PlatformProfile.supportsBridges) {
+        final rebootUptime = VaioRebootState.read(ConfigManager.dataDir);
+        if (rebootUptime != null) {
+          vaioRebootPending = true;
+          vaioRebootUptimeMs = rebootUptime;
+        }
       }
     }
     // VB 总线掩码：0 现在是合法状态（用户显式全关），不再回填全开；

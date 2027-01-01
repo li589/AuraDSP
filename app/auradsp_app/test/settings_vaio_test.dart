@@ -57,6 +57,9 @@ void main() {
     testWidgets('non-vaio mode does not render the VAIO panel', (tester) async {
       final model = AppModel(testing: true);
       addTearDown(model.dispose);
+      // 2026-12-29：Windows 默认模式改为管线 vaio（进程内 WASAPI），
+      // 本用例须显式切到非 vaio 模式，不依赖平台默认。
+      model.setAudioMode('vbcallback');
       await tester.pumpWidget(_app(model));
       await tester.pumpAndSettle();
       expect(find.text('物理输出'), findsNothing);
@@ -176,6 +179,33 @@ void main() {
       await tester.pumpAndSettle();
       expect(model.vaioGuardBlocksCurrentMode, isFalse);
       expect(find.text('仍然启动'), findsNothing);
+    });
+
+    testWidgets('reboot pending shows restart status and disables driver actions',
+        (tester) async {
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      await tester.pumpWidget(_app(model));
+      await tester.pumpAndSettle();
+      model.setAudioMode('vaio');
+      model.setPipelineInput('vaio');
+      model.vaioDetectInfo = <String, dynamic>{'found': false};
+      model.vaioRebootPending = true;
+      model.notifyListeners();
+      await tester.pumpAndSettle();
+      expect(find.text('需要重启'), findsWidgets);
+      final install = find.byWidgetPredicate(
+          (w) => w is AuraChip && w.label == 'UAC提权安装驱动');
+      expect(install, findsOneWidget);
+      expect(tester.widget<AuraChip>(install).onTap, isNull);
+
+      model.vaioDetectInfo = <String, dynamic>{'found': true};
+      model.notifyListeners();
+      await tester.pumpAndSettle();
+      final uninstall = find.byWidgetPredicate(
+          (w) => w is AuraChip && w.label == '卸载驱动');
+      expect(uninstall, findsOneWidget);
+      expect(tester.widget<AuraChip>(uninstall).onTap, isNull);
     });
 
     // 无关模式（附加范式 sysapo：pipelineChain 为 null、audioMode

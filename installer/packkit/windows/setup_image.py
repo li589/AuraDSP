@@ -59,13 +59,17 @@ def payload_file_manifest(payload_bytes: bytes) -> list[dict[str, object]]:
 
 def build_wizard_zip(
     wizard_src: Path, dest_zip: Path, ver: dict[str, str], payload_bytes: bytes,
+    *, setup_signature_check: str = "verify",
 ) -> None:
     """打 ZIP-W：向导、ZIP-P 摘要及构建期完整文件清单，一律 STORED。"""
+    if setup_signature_check not in ("verify", "skip"):
+        raise ValueError(f"invalid setup_signature_check: {setup_signature_check}")
     files = sorted(p for p in wizard_src.rglob("*") if p.is_file())
     manifest = {
         "product": "AuraDSP",
         "version": ver["AURADSP_VERSION"],
         "fullVersion": ver["AURADSP_FULL_VERSION"],
+        "setupSignatureCheck": setup_signature_check,
         "payloadSha256": sha256_bytes(payload_bytes),
         "payloadFiles": payload_file_manifest(payload_bytes),
         "files": {f.relative_to(wizard_src).as_posix(): sha256_file(f)
@@ -200,6 +204,12 @@ def verify(path: Path) -> bool:
             check(f"{label} zip", bad is None, f"({len(zf.namelist())} 条目)")
             if label == "wizard":
                 man = json.loads(zf.read("wizard_manifest.json"))
+                sig_check = man.get("setupSignatureCheck", "verify")
+                check("manifest setupSignatureCheck",
+                      sig_check in ("verify", "skip"), f"(={sig_check})")
+                if sig_check == "skip":
+                    log("verify: Setup 验签策略 skip（测试/未签名构建，"
+                        "提权续跑不校验发布者）")
                 check("manifest payloadSha256", man.get("payloadSha256") == digest)
                 expected_files = sorted(payload_files or [],
                                         key=lambda entry: str(entry["path"]).casefold())

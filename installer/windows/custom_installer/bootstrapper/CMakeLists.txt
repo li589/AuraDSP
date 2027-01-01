@@ -46,6 +46,12 @@ endif()
 if(NOT AURADSP_SETUP_SIGNATURE_CHECK)
   target_compile_definitions(bootstrapper PRIVATE AURADSP_SETUP_SKIP_SIGNATURE_CHECK)
 endif()
+if(NOT AURADSP_SETUP_SIGNATURE_CHECK OR AURADSP_SETUP_UNSIGNED_TEST_ONLY)
+  message(WARNING
+      "AURADSP_SETUP_SIGNATURE_CHECK=OFF / AURADSP_SETUP_UNSIGNED_TEST_ONLY=ON: "
+      "elevated Setup resume skips Authenticode/publisher verification; "
+      "test/unsigned builds only, never ship as a release artifact")
+endif()
 target_include_directories(bootstrapper PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(bootstrapper PRIVATE bcrypt shell32 shlwapi wintrust crypt32 advapi32)
 

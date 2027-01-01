@@ -55,7 +55,7 @@ if(EXISTS "${AURADSP_ENGINE_DLL}")
 endif()
 
 # 双宿主架构：进程外插件宿主必须与 auradsp_engine.dll 同目录，客户端按 DLL 路径解析。
-foreach(HOST_NAME plugin_host_x64 plugin_host_x86)
+foreach(HOST_NAME plugin_host_x64 plugin_host_x86 plugin_host_arm64)
   set(AURADSP_HOST_EXE
       "${CMAKE_SOURCE_DIR}/../../../core/desktop/windows/out/Release/${HOST_NAME}.exe")
   if(EXISTS "${AURADSP_HOST_EXE}")

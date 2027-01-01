@@ -24,6 +24,7 @@ import 'package:auradsp_app/features/liveprog/equalizer_apo_dialog.dart';
 import 'package:auradsp_app/features/liveprog/find_replace_bar.dart';
 import 'package:auradsp_app/features/liveprog/library/liveprog_library_dialog.dart';
 import 'package:auradsp_app/features/liveprog/new_script_wizard_dialog.dart';
+import 'package:auradsp_app/features/liveprog/segmented_editor.dart';
 import 'package:auradsp_app/features/liveprog_page.dart';
 import 'package:auradsp_app/features/chrome.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
@@ -325,7 +326,7 @@ void main() {
       expect(find.text('Expand editor'), findsOneWidget);
 
       // 2. 聚焦编辑器并按 Ctrl+F 快捷键打开查找替换工具条
-      final editor = find.byType(TextField).first;
+      final editor = find.byType(SegmentedCodeEditor).first;
       await tester.tap(editor);
       await tester.pumpAndSettle();
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
@@ -450,7 +451,7 @@ void main() {
       expect(find.text('Applied'), findsOneWidget);
 
       // 用户再次编辑代码
-      final editor = find.byType(TextField).first;
+      final editor = find.byType(SegmentedCodeEditor).first;
       await tester.enterText(editor, '// Modified after compile\nspl0 = spl0;\n');
       await tester.pumpAndSettle();
 
@@ -511,7 +512,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // 输入多行代码
-      final editor = find.byType(TextField).first;
+      final editor = find.byType(SegmentedCodeEditor).first;
       await tester.enterText(editor, 'Line 1\nLine 2\nLine 3\nLine 4\nLine 5\n');
       await tester.pumpAndSettle();
 
@@ -523,8 +524,9 @@ void main() {
       await tester.pumpAndSettle();
 
       // 验证光标移动至开头 (offset 0)
-      final editableText = tester.widget<EditableText>(find.byType(EditableText).first);
-      expect(editableText.controller.selection.baseOffset, equals(0));
+      final editorWidget =
+          tester.widget<SegmentedCodeEditor>(find.byType(SegmentedCodeEditor));
+      expect(editorWidget.controller.selection.baseOffset, equals(0));
     });
   });
 }

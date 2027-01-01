@@ -117,7 +117,7 @@ bool queryClapMetadata(const std::string& bundlePath,
     std::wstring wpath = utf8ToWide(binaryPath);
     // PLG-11: probe loads the module too; register DLL dirs like load.
     setupPluginDllDirectories(bundlePath);
-    void* module = platform::module_open_utf8(binaryPath.c_str());
+    platform::ModuleLoadToken module = platform::module_open_utf8(binaryPath.c_str());
     if (!module) {
         releasePluginDllDirectories(bundlePath);
         return false;
@@ -129,7 +129,7 @@ bool queryClapMetadata(const std::string& bundlePath,
     // takes refs 0->1 inits; whoever drops it to 0 deinits -- probe and
     // live instance can no longer race init/deinit (deinit poisoning).
     auto session = moduleEntrySessions().acquire(
-        normalizeModuleKey(wpath), static_cast<const void*>(module));
+        normalizeModuleKey(wpath), static_cast<const void*>(platform::module_handle(module)));
     bool held = false;
     auto releaseHold = [&]() {
         if (!held) return;
@@ -150,7 +150,7 @@ bool queryClapMetadata(const std::string& bundlePath,
                 std::lock_guard<std::mutex> lock(session->mutex);
                 if (!session->initialized) {
                     if (!entry->init(bundlePath.c_str())) {
-                        platform::module_close(module);
+                        platform::module_release(module);
                         releasePluginDllDirectories(bundlePath);
                         return false;
                     }
@@ -172,6 +172,7 @@ bool queryClapMetadata(const std::string& bundlePath,
                     meta.path = bundlePath;
                     const int binBitness = pluginBinaryBitness(wpath);
                     meta.is64Bit = (binBitness != 32);
+                    meta.binaryArch = pluginBinaryArchName(pluginBinaryArch(wpath));
                     meta.isCompatible = true;
                     applyClapDescriptor(meta, d, wpath, bundlePath);
                     outPlugins.push_back(meta);
@@ -185,7 +186,7 @@ bool queryClapMetadata(const std::string& bundlePath,
         success = false;
     }
     releaseHold();
-    platform::module_close(module);
+    platform::module_release(module);
     releasePluginDllDirectories(bundlePath);
     return success;
 }

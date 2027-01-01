@@ -123,6 +123,33 @@ inline bool ListHas(const std::vector<std::wstring>& l,
     }
     return false;
 }
+// WIN-33（2026-12-28）：厂商槽位共存策略的纯逻辑辅助。
+// 复合槽既可能是 REG_MULTI_SZ，也可能是旧工具/厂商写入的单个
+// REG_SZ；统一先播种成列表，再用 GuidEq 大小写不敏感判重追加。
+inline std::vector<std::wstring> SeedGuidList(
+    bool isMulti, const std::wstring& sz,
+    const std::vector<std::wstring>& multi) {
+    if (isMulti) return multi;
+    if (!sz.empty()) return {sz};
+    return {};
+}
+inline std::vector<std::wstring> AppendGuidIfMissing(
+    std::vector<std::wstring> list, const std::wstring& add) {
+    if (!ListHas(list, add)) list.push_back(add);
+    return list;
+}
+inline std::vector<std::wstring> MergeProcessingModes(
+    const std::vector<std::wstring>& existing,
+    const std::wstring& defaultMode) {
+    return AppendGuidIfMissing(existing, defaultMode);
+}
+inline bool IsNullGuid(const std::wstring& v) {
+    return v.empty() ||
+           GuidEq(v, L"{00000000-0000-0000-0000-000000000000}");
+}
+inline bool AssociationOverwritten(const std::wstring& existing) {
+    return !IsNullGuid(existing);
+}
 inline std::wstring FirstForeign(const std::vector<std::wstring>& l,
                                  const std::wstring& ours) {
     for (const auto& x : l) {

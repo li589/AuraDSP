@@ -74,6 +74,9 @@ def main() -> int:
         (staging / "auradsp_projectm_bridge.dll").write_bytes(b"MZ-bridge")
         (staging / "projectM-4.dll").write_bytes(b"MZ-projectm")
         (staging / "data" / "x.txt").write_text("x")
+        # 绿色目录运行后产生的用户数据不得进便携包或 Setup 载荷。
+        (staging / "portable_data").mkdir()
+        (staging / "portable_data" / "config.json").write_text("{}")
         (staging / "resources" / "manifest.json").write_text("{}")
         (staging / "resources" / "liveprog" / "a.eel").write_text("core")
         (staging / "resources" / "ddc" / "core.vdc").write_bytes(b"core")
@@ -230,6 +233,8 @@ def main() -> int:
                      "driver/apo_inspect.exe",
                      "driver/auradsp_engine_apo.dll"):
             check(f"staging 含 {want}", (staging / want).is_file())
+        check("staging 含 portable.flag（绿色目录本地配置）",
+              (staging / "portable.flag").is_file())
 
         print("== staging 幂等重跑（只读 devcon 覆盖回归） ==")
         ro_devcon = staging / "driver" / "devcon.exe"
@@ -253,6 +258,10 @@ def main() -> int:
                      "driver/apo_inspect.exe",
                      "driver/auradsp_engine_apo.dll"):
             check(f"便携含 {want}", want in names)
+        check("便携含 portable.flag（包内配置隔离）",
+              "portable.flag" in names)
+        check("便携不含 portable_data 用户数据",
+              not any(n.startswith("portable_data/") for n in names))
         check("build-info 有 pack 记录",
               b"pack.resources: core" in contents["build-info.txt"])
 
@@ -328,6 +337,11 @@ def main() -> int:
         payload_names = pz2.namelist()
         check("ZIP-P 根无 ASIO（只进 driver/，2026-12-02 布局裁定）",
               "payload/auraasio_driver.dll" not in payload_names)
+        check("ZIP-P 不含 portable.flag（安装版用 APPDATA）",
+              "payload/portable.flag" not in payload_names)
+        check("ZIP-P 不含 portable_data 用户数据",
+              not any(n.startswith("payload/portable_data/")
+                      for n in payload_names))
         # 取消勾选驱动也不能过滤 driver/：手动脚本与驱动必须随包保留。
         for rel in ("install_vaio.ps1", "README.txt", "register_asio.ps1",
                     "auraasio_driver.dll", "AuraVaioDriver.inf",

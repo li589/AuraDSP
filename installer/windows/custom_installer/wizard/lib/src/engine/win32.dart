@@ -147,6 +147,43 @@ bool launchUnelevated(
   }
 }
 
+/// 打开 Windows「设置 → 系统 → 声音」小面板（W-01，2026-12-29）。
+///
+/// 不能经 explorer.exe 代理传 control.exe mmsys.cpl：explorer 会把参数
+/// 当普通路径解析失败并打开「文档」。ms-settings URI 直接交给 Settings
+/// 应用；提权向导下经 explorer 代理以中等完整性打开，避免 Settings
+/// 拒绝提权调用。失败时退回经典 mmsys.cpl 面板。
+bool openWindowsSoundSettings() {
+  if (!Platform.isWindows) return false;
+  if (!isElevated()) {
+    if (_shellOpen('ms-settings:sound', const [])) return true;
+    return _shellOpen(systemToolPath('control'), const ['mmsys.cpl']);
+  }
+  if (sizeOf<IntPtr>() == 8 &&
+      _launchWithLinkedToken(
+        systemToolPath('explorer'),
+        const ['ms-settings:sound'],
+        null,
+      )) {
+    return true;
+  }
+  final op = 'open'.toNativeUtf16();
+  final file = systemToolPath('explorer').toNativeUtf16();
+  final params =
+      windowsCommandLine('ms-settings:sound', const []).toNativeUtf16();
+  try {
+    if (ShellExecute(0, op, file, params, nullptr, 1) > 32) return true;
+  } finally {
+    calloc.free(op);
+    calloc.free(file);
+    calloc.free(params);
+  }
+  if (launchUnelevated(systemToolPath('control'), const ['mmsys.cpl'])) {
+    return true;
+  }
+  return _shellOpen(systemToolPath('control'), const ['mmsys.cpl']);
+}
+
 bool _shellOpen(String exe, List<String> args, {String? workingDirectory}) {
   final op = 'open'.toNativeUtf16();
   final file = exe.toNativeUtf16();
@@ -747,6 +784,49 @@ bool relaunchElevated(String exe, String parameters) {
   }
 }
 
+/// 以管理员身份重启并等待子进程结束，返回其退出码（INS-51）。
+///
+/// 用 ShellExecuteExW + SEE_MASK_NOCLOSEPROCESS 拿到进程句柄；
+/// UAC 取消、启动失败、等待失败或读不到退出码均返回 null。
+int? relaunchElevatedAndWait(String exe, String parameters) {
+  if (!Platform.isWindows) return null;
+  const seeMaskNoCloseProcess = 0x00000040;
+  final sei = calloc<SHELLEXECUTEINFO>();
+  final op = 'runas'.toNativeUtf16();
+  final file = exe.toNativeUtf16();
+  final params = parameters.toNativeUtf16();
+  try {
+    sei.ref.cbSize = sizeOf<SHELLEXECUTEINFO>();
+    sei.ref.fMask = seeMaskNoCloseProcess;
+    sei.ref.hwnd = 0;
+    sei.ref.lpVerb = op;
+    sei.ref.lpFile = file;
+    sei.ref.lpParameters = params;
+    sei.ref.lpDirectory = nullptr;
+    sei.ref.nShow = 1 /* SW_SHOWNORMAL */;
+    if (ShellExecuteEx(sei) == 0) return null;
+    final hProcess = sei.ref.hProcess;
+    if (hProcess == 0) return null;
+    try {
+      if (WaitForSingleObject(hProcess, INFINITE) != 0) return null;
+      final code = calloc<Uint32>();
+      try {
+        if (GetExitCodeProcess(hProcess, code) == 0) return null;
+        return code.value;
+      } finally {
+        calloc.free(code);
+      }
+    } finally {
+      CloseHandle(hProcess);
+    }
+  } finally {
+    calloc.free(op);
+    calloc.free(file);
+    calloc.free(params);
+    calloc.free(sei);
+  }
+}
+
 /// ASIO COM 注册/反注册：一律走 **独立 regsvr32 子进程**。
 ///
 /// 重要：不能用 `DynamicLibrary.open()` 在向导进程内加载该 DLL ——
@@ -765,6 +845,7 @@ const kGuardedImages = <String>[
   'auradsp_app.exe',
   'plugin_host_x64.exe',
   'plugin_host_x86.exe',
+  'plugin_host_arm64.exe',
 ];
 
 /// 解析 PowerShell 输出的 `pid|可执行文件路径` 行（与系统语言无关）。

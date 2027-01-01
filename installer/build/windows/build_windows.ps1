@@ -29,6 +29,7 @@ param(
     [switch]$SkipDrivers = $false,
     [switch]$SkipFlutter = $false,
     [switch]$SkipHostX86 = $false,
+    [switch]$SkipHostArm64 = $false,
     # [加固 2026-11-30] 跳过 [3b] 测试目标编译——这些目标只服务 smoke 门禁，
     # 不进入发行包；3b 的 MSBuild 曾两次僵死卡住整条 -Package 流水线。
     # 门禁应另跑 run_smoke_relevant.bat；发行急用时可跳过本步。
@@ -61,6 +62,7 @@ if ($SkipEngine) { $SkippedSteps += "SkipEngine" }
 if ($SkipDrivers) { $SkippedSteps += "SkipDrivers" }
 if ($SkipFlutter) { $SkippedSteps += "SkipFlutter" }
 if ($SkipHostX86) { $SkippedSteps += "SkipHostX86" }
+if ($SkipHostArm64) { $SkippedSteps += "SkipHostArm64" }
 if ($SkipTestTargets) { $SkippedSteps += "SkipTestTargets" }
 if ($Package -and $SkippedSteps.Count -gt 0) {
     Write-Host ("  -> WARNING: packaging with skipped steps: " +
@@ -472,6 +474,31 @@ Send-UiStep "[2/6] 编译 C++ 核心引擎..."
             }
             else {
                 Write-Host "  -> 警告: plugin_host_x86.exe 未生成（32 位插件将不可用）" -ForegroundColor DarkYellow
+            }
+        }
+
+        # 多架构宿主（PLG-57）：编译 ARM64 原生宿主 plugin_host_arm64.exe。
+        # 工具链缺失（未安装 VS ARM64 组件）时警告跳过，不伪造产物。
+        if (-not $SkipHostArm64) {
+            Write-Host "  配置与编译 ARM64 原生插件宿主 (plugin_host_arm64.exe)..."
+            $Arm64BuildPreset = "windows-arm64-$($BuildType.ToLower())"
+            try {
+                Invoke-Clean @("cmake", "--preset", "windows-arm64") `
+                    -Log (Join-Path $ProjectRoot "build\reports\cmake_configure_arm64.log") | Out-Null
+                Invoke-Clean @("cmake", "--build", "--preset", $Arm64BuildPreset,
+                    "--target", "plugin_host_arm64", "--", "-m:$BuildJobs", "-nodeReuse:false") `
+                    -Log (Join-Path $ProjectRoot "build\reports\build_host_arm64.log")
+                $PluginHostArm64Exe = Join-Path $EngineOutDir "$BuildType\plugin_host_arm64.exe"
+                if (Test-Path $PluginHostArm64Exe) {
+                    $null = Assert-Fresh -Path $PluginHostArm64Exe -Label "ARM64 原生插件宿主 "
+                    Write-Host "  -> ARM64 原生插件宿主就绪: plugin_host_arm64.exe" -ForegroundColor Green
+                }
+                else {
+                    Write-Host "  -> 警告: plugin_host_arm64.exe 未生成（ARM64 插件将不可用）" -ForegroundColor DarkYellow
+                }
+            }
+            catch {
+                Write-Host "  -> 警告: ARM64 工具链不可用，跳过 plugin_host_arm64.exe（$($_.Exception.Message)）" -ForegroundColor DarkYellow
             }
         }
     }

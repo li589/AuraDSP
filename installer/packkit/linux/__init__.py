@@ -8,7 +8,7 @@
     bundle.py       校验 + staging 副本 + 资源合并 + 默认层
     perms.py        权限规范化 / ELF 识别（不依赖 `file` 命令）
     deb.py          主安装包 auradsp_<ver>_amd64.deb
-    driver_deb.py   snd-aloop 配置包 auradsp-driver-loopback_<ver>_all.deb
+    driver_deb.py   snd-aloop 配置包 auradsp-driver-loopback_<ver>-<rev>_all.deb
     appimage.py     便携 AppImage（工具钉版 + 铁律自检）
     portable.py     tar.gz 便携包
     build.py        --build：cmake → flutter → sync_artifacts

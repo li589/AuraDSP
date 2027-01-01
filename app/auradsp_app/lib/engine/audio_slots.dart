@@ -145,9 +145,10 @@ Future<void> _scanChunked({
 /// 且不持 m_hostMutex），这里 fire-and-forget 轮询 task_state，每轮之间
 /// `await Future<void>.delayed` 让出事件循环 → 音频泵照常推进。
 Future<int> _slotLoadAsync(AuraDspLib lib, Pointer<Void> handle, int slot,
-    String path, String id, void Function(Map<String, dynamic>) send) async {
+    String path, String id, void Function(Map<String, dynamic>) send,
+    {Map<String, Object?>? trusted}) async {
   final (rc, timedOut, accepted) = await _submitAndWait(lib, handle, slot, send,
-      isLoad: true, path: path, id: id);
+      isLoad: true, path: path, id: id, trusted: trusted);
   // 被拒（该槽已有任务在跑）：在跑的任务自己会发终态事件。这里不得再发
   // rc=0 的“失败”帧——UI 会把 pluginMirror 清成未加载（2026-10-31 审查）。
   if (!accepted) return -1; // APP1-54 被拒≠真失败，调用方不清镜像
@@ -211,9 +212,13 @@ const int kSlotTaskMaxWaitMs = 5000;
 /// 这里静默返回避免误报"失败"。
 Future<(int, bool, bool)> _submitAndWait(AuraDspLib lib, Pointer<Void> handle, int slot,
     void Function(Map<String, dynamic>) send,
-    {required bool isLoad, String path = '', String id = ''}) async {
+    {required bool isLoad, String path = '', String id = '',
+    Map<String, Object?>? trusted}) async {
   final accepted = isLoad
-      ? AuraDspLib.pluginSlotLoadAsyncWrap(lib, handle, slot, path, id: id)
+      ? (trusted != null
+          ? AuraDspLib.pluginSlotLoadAsyncTrustedWrap(
+              lib, handle, slot, path, id: id, trusted: trusted)
+          : AuraDspLib.pluginSlotLoadAsyncWrap(lib, handle, slot, path, id: id))
       : AuraDspLib.pluginSlotUnloadAsyncWrap(lib, handle, slot);
   if (accepted == 0) return (0, false, false);
 

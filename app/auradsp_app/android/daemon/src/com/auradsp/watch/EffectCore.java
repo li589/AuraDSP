@@ -300,19 +300,22 @@ public final class EffectCore {
     /* -------------------------------------------------------- 会话枚举 */
 
     /**
-     * 当前活跃会话（Players 段全量：含 Inactive 播放器，与 App 侧口径一致；
+     * 当前活跃会话（播放器段全量：含 Inactive 播放器，与 App 侧口径一致；
      * 名单过滤与 session 0 跳过在守望侧做）。
+     *
+     * AND-20：selfUid 传 App 的 ownerUid（不是守护进程的 root uid 0），
+     * 由 SessionParser 连同 audioserver 一并排除。
      */
-    public List<SessionParser.Entry> sessionList() {
+    public List<SessionParser.Entry> sessionList(int selfUid) {
         String dump = exec("/system/bin/dumpsys media.audio_policy");
         if (dump == null) return null;
         // AND-06：特征段校验——失败输出不得被解析成「无会话」全量 detach。
-        if (!dump.contains("Players")) {
-            Log.w(TAG, "daemon sessions: dumpsys output lacks Players section");
+        if (!SessionParser.hasPlayerSection(dump)) {
+            Log.w(TAG, "daemon sessions: dumpsys output lacks player section");
             return null;
         }
         HashMap<Integer, String> pkgMap = packageMap();
-        return SessionParser.parse(dump, android.os.Process.myUid(), pkgMap);
+        return SessionParser.parse(dump, selfUid, pkgMap);
     }
 
     private synchronized HashMap<Integer, String> packageMap() {
