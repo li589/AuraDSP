@@ -1,7 +1,7 @@
 #AOCI-ROOT-MANIFEST: 1
 #Format-Version: cognition-volumes/v1
 #Locale: zh-CN
-#Project: JamesDSP
-#Global-Invariants: -
+#Project: AuraDSP：跨平台全局音频效果系统，一套Flutter UI经单一C ABI驱动Windows/Linux/Android三端C++20引擎，配套系统APO/VAIO/ASIO驱动桥、进程外插件宿主与三端打包发行链
+#Global-Invariants: 音频线程RT-safe（禁malloc/锁/IO）；控制面与RT面分离、几何先request后coherent publish；跨进程契约（引擎C ABI、遥测、IPC、生成表）只许尾部追加且三端同轮同步；正式发行fail-closed（main、门禁全绿、验签、缺必需件拒包）
 #Volume: id=meta kind=meta path=aoci.meta.txt format=meta-v1 depends=- state=enabled
 #Volume: id=code kind=code path=aoci.code.txt format=object-fras-v2 depends=meta state=enabled

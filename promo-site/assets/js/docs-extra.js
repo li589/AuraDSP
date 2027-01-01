@@ -696,7 +696,7 @@ chmod +x AuraDSP-*.AppImage
     `<h3>发行与包格式</h3>
 <ul>
 <li>桌面版 v0.1.0（即将发布）：Windows 安装包与便携版；Linux deb、AppImage 与 tar.gz。</li>
-<li>Android 应用 v0.1.0（即将发布）：Rootless APK（普通独占 / Shizuku / 系统全局）。</li>
+<li>Android 应用 v0.1.0（即将发布）：Rootless APK（普通独占 / 附加 / Shizuku / 系统全局）。</li>
 <li>Android Root 独立版本线首版 v0.1.0（即将发布）：经典形态为 AIDL effects HAL（支持多声道 / 多采样率）；增强形态经 root 守护进程按应用接入。</li>
 </ul>
 <h3>口径说明</h3>
@@ -704,7 +704,7 @@ chmod +x AuraDSP-*.AppImage
     `<h3>Releases and package formats</h3>
 <ul>
 <li>Desktop v0.1.0 (coming soon): Windows installer and portable build; Linux deb, AppImage, and tar.gz.</li>
-<li>Android app v0.1.0 (coming soon): Rootless APK (Plain exclusive / Shizuku / System-wide).</li>
+<li>Android app v0.1.0 (coming soon): Rootless APK (Plain exclusive / Attach / Shizuku / System-wide).</li>
 <li>Android Root follows an independent version line (first release v0.1.0, coming soon): classic form is the AIDL effects HAL (multichannel / multirate); enhanced form attaches per app through a root daemon.</li>
 </ul>
 <h3>How to read the labels</h3>
@@ -712,7 +712,7 @@ chmod +x AuraDSP-*.AppImage
     `<h3>リリースとパッケージ形式</h3>
 <ul>
 <li>デスクトップ版 v0.1.0（近日公開）：Windows インストーラーとポータブル版、Linux deb・AppImage・tar.gz。</li>
-<li>Android アプリ v0.1.0（近日公開）：Rootless APK（通常独占 / Shizuku / システム全域）。</li>
+<li>Android アプリ v0.1.0（近日公開）：Rootless APK（通常独占 / アタッチ / Shizuku / システム全域）。</li>
 <li>Android Root は独立バージョン線の初版 v0.1.0（近日公開）：クラシック形態は AIDL effects HAL（マルチチャンネル / マルチレート対応）、拡張形態は root デーモン経由でアプリ単位に attach します。</li>
 </ul>
 <h3>表記の意味</h3>
