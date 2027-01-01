@@ -79,7 +79,7 @@ branch-flow-guard.yml[OV7T]: F:强制 PR 按 feature/linux→dev→main 单向�
 ===D:/temp_desktop/Proj/JamesDSP/app/auradsp_app/===
 .gitignore[FV6T]: F:定义Flutter应用工程的IDE、构建、依赖、平台生成物、调试包和本地签名文件忽略规则 | R:code:app/auradsp_app/README.md,code:.gitignore | A:保持Flutter源码、配置和资源可追踪，同时排除build、.dart_tool、Android产物与密钥 | S:keystore、jks、key.properties等签名材料必须保持本地，不得公开分享或提交
 .metadata[FV4T]: F:记录Flutter项目类型、SDK revision、channel以及已生成平台的迁移基线 | R:code:app/auradsp_app/README.md | A:供Flutter工具判断项目能力和迁移状态，覆盖root、Android、Linux与Windows平台 | S:该文件由Flutter工具维护，升级或迁移时不应手工改写版本基线
-AGENT.md[SG7T]: F:规定Flutter应用lib与test内的新参数接线、效果链五件套、预设兼容、l10n生成和测试约束 | R:code:app/auradsp_app/README.md,code:AGENT.md | A:要求参数从ParamId贯通到引擎、状态、预设、UI和多语言，并用testing模式隔离真实音频isolate | S:生成的lib/l10n/gen文件永远不可手改，三语ARB必须同步维护后再运行flutter gen-l10n
+AGENT.md[SG7T]: F:规定Flutter应用lib与test内的新参数接线、效果链五件套、预设兼容、l10n生成和测试约束 | R:code:app/auradsp_app/README.md,code:AGENT.md | A:要求参数从ParamId贯通到引擎、状态、预设、UI和多语言，并用testing模式隔离真实音频isolate；2027-01-01按真相源规范补录版本头v1.0 | S:生成的lib/l10n/gen文件永远不可手改，三语ARB必须同步维护后再运行flutter gen-l10n
 README.md[SG4T]: F:Flutter 应用说明：六页界面、插件机架、脚本 IDE、预设与会话记忆、平台适配及构建验证入口。 | R:code:AGENT.md,code:engine/auradsp_engine.h,code:app/auradsp_app/analysis_options.yaml | A:应用通过单一 C ABI 接入引擎，平台差异集中在 lib/platform；文档给出 Windows/Linux 构建、Flutter analyze 与串行 Dart 测试命令。 | S:Flutter 分析要求零问题；Dart 测试须走 run_dart_tests.py 按文件串行执行，避免并发争用造成假红；l10n/gen 为生成产物，勿手改。
 analysis_options.yaml[FV6T]: F:配置Flutter analyzer采用flutter_lints推荐规则，并排除构建、平台生成目录、parked停放代码及生成的l10n代码。 | R:code:app/auradsp_app/README.md,code:app/auradsp_app/.metadata | A:以package:flutter_lints/flutter.yaml为规则基线；排除build、android、windows、linux、parked和lib/l10n/gen。 | S:排除平台与parked目录只影响静态分析，不替代对应构建或运行验证；parked代码启用前须移回lib并重新接线；l10n生成模板问题解除后应移除对应排除并重生成复核。
 l10n.yaml[FC3T]: F:配置Flutter本地化ARB源目录、模板文件、生成类名和生成输出目录 | R:code:app/auradsp_app/lib/l10n,code:app/auradsp_app/AGENT.md | A:由app_zh.arb生成AppLocalizations并将生成文件集中于lib/l10n/gen | S:lib/l10n/gen永远不可手改，三语ARB应同步修改后再运行flutter gen-l10n
@@ -1113,7 +1113,7 @@ register_driver.ps1[OV3T]: F:注册表方式安装/卸载虚拟ASIO驱动的运�
 
 ===D:/temp_desktop/Proj/JamesDSP/core/desktop/windows-drivers/===
 CMakeLists.txt[FV6L]: F:声明windows-drivers全目录构建目标：ASIO驱动DLL、asio_host静态库、三桥收敛、独立AuraApoTrustedTest测试DLL及VAIO几何回归目标 | R:code:core/desktop/windows-drivers/bridge/asio_bridge/AsioBridge.cpp,code:core/desktop/windows-drivers/03_system_apo/ApoEngineHost.cpp,code:core/desktop/windows-drivers/bridge/vaio_bridge/vaio_geometry_test.cpp | A:ASIO_SDK_ROOT以cache变量注入SDK路径，auraasio_host静态库聚合共享源；auravaio_bridge额外链接advapi32供注册表所有权接管；生产AuraApo不定义插件可信宏，仅测试DLL与测试exe定义AURADSP_APO_PLUGIN_TRUSTED_TEST_ONLY | S:不得只在测试exe上定义宏并误以为宿主行为改变；测试可信加载必须与生产DLL分离；VAIO几何测试须在无真实设备条件下验证串行请求与RT意图路径
-README.md[SV5M]: F:说明windows-drivers双轨产物：ASIO虚拟驱动与VAIO/APO系统链路的构建、安装与验证 | R:code:core/desktop/windows-drivers/CMakeLists.txt | A:对照表列产物与目标，VAIO按4.0/5.1/7.1三档验证，安装注册与INF签名走固定流程 | S:-
+README.md[SV5M]: F:说明windows-drivers双轨产物：ASIO虚拟驱动与VAIO/APO系统链路的构建、安装与验证 | R:code:core/desktop/windows-drivers/CMakeLists.txt | A:对照表列产物与目标，VAIO按4.0/5.1/7.1三档验证，安装注册与INF签名走固定流程；2027-01-01按真相源规范补录版本头v1.0 | S:-
 
 ===D:/temp_desktop/Proj/JamesDSP/core/desktop/windows-drivers/bridge/===
 README.md[SV4T]: F:声明bridge三桥共守的五条规约 | R:code:core/desktop/windows-drivers/bridge/asio_bridge/AsioBridge.cpp | A:桥不实现传输、契约与驱动端对齐、RT线程零分配零锁、参数镜像语义、CMake变量统一 | S:-
@@ -1185,8 +1185,8 @@ build_engine.sh[FV4T]: F:引擎DLL构建入口：经toolchain.json导出工具�
 ===D:/temp_desktop/Proj/JamesDSP/docs/00-总览/===
 ADR与方案文档规范-2027-01-01.md[SU7S]: F:决策过程文档元规范：ADR与方案分流、编号与不可变纪律、三类命名结构模板、生命周期状态机与登记义务 | R:code:docs/README.md,code:docs/00-总览/文档真相源规范-2027-01-01.md | A:分流按回回答问题、影响面、可逆性三信号；ADR编号单调递增永不复用且预留号在README注记，下一号017；结构对齐ADR-010七段与S3头部结论先行；推翻走新ADR加旧文blockquote与README状态同步；方案三类立项/调研与方案/实施记录带日期，状态机立项→裁定→实施→闭合→归档，未决项登记未决问题登记；v1.1新增§3.5存量ADR豁免：15件逐件核查语义齐备，标题式与用词变体不追溯改写 | S:ADR接受后正文不改写；owner裁定日期必须入状态行；实施记录须命令加数字且真机未验不写成已通过；合规判定按语义齐备而非字面同构；新建同轮登记README并手跑check_doc_links
 产品架构总览.md[SG5S]: F:产品与品牌唯一真相源：命名体系、产品形态矩阵与发行范围 | R:- | A:APP由AuraDSP UI与Engines组成；Android、Linux、Windows三平台发布，Root模块与资源包独立版本线；Rootless四模式含附加（抓全部应用并逐会话静音原声、处理声走普通媒体流、免Shizuku），模块id保持auradsp_jdsp | S:命名与产品矩阵分歧以此文档为准，上游libjamesdsp不改名
-审查与回顾文档规范-2027-01-01.md[SU7S]: F:审查与回顾元规范：六类型分流、分轮审查五要素、RV发现编号纪律、复核标注三形态、收口与残留单纪律与三套模板 | R:code:docs/README.md,code:docs/00-总览/文档真相源规范-2027-01-01.md,code:docs/00-总览/ADR与方案文档规范-2027-01-01.md | A:分区字母固定映射A=app/UI/B=engine/C=tools/D=CI/E=android/F=docs可增设不复用；头部五要素含区间分区方法AOCI_READ_MODE实跑核查与结果统计；编号RV<YY><区>-NN轮内唯一永不复用；复核以引用块原地追加已修/保持现状/误报改判三形态不改原文；收口须带提交号与验证数字；残留单不是账册不得替代未决登记 | S:审查轮不改代码；finding必带文件行号证据与裁定标记；复核不采信历史文档口径逐项回代码取证；快照不适用真相源铁律一但引用现行口径须链真相源
-文档真相源规范-2027-01-01.md[SU7S]: F:真相源体系元规范：判定标准、L0-L4登记册、单一真相写作铁律、修订纪律与漂移处理流程 | R:code:docs/README.md,code:docs/00-总览/项目架构与开发规范.md | A:真相源须唯一、权威、可维护、可验证四条件齐备；登记册按L0纪律/L1战略/L2工程/L3领域/L4数据与账册分层，冲突按层号与定位行裁决；铁律含一事实一处声明、引用而非复制、不复述代码、快照豁免、生成物不承载语义；修订用版本头加dated注记，退役登记语义权威已移交 | S:不进CI属人工纪律；dated快照禁静默改写；大量文档更新后必须手跑check_doc_links
+审查与回顾文档规范-2027-01-01.md[SU7S]: F:审查与回顾元规范：六类型分流、分轮审查五要素、RV发现编号纪律、复核标注三形态、收口与残留单纪律与三套模板 | R:code:docs/README.md,code:docs/00-总览/文档真相源规范-2027-01-01.md,code:docs/00-总览/ADR与方案文档规范-2027-01-01.md | A:分区名即文件名A-app-ui-state/B-engine-core/C-tools-installer/D-ci-test-gates/E-android-platform/F-docs-config可增设不复用；头部五要素含区间分区方法AOCI_READ_MODE实跑核查与结果统计；编号RV<YY><区>-NN轮内唯一永不复用；复核以引用块原地追加已修/保持现状/误报改判三形态不改原文；收口须带提交号与验证数字；残留单不是账册不得替代未决登记 | S:审查轮不改代码；finding必带文件行号证据与裁定标记；复核不采信历史文档口径逐项回代码取证；快照不适用真相源铁律一但引用现行口径须链真相源
+文档真相源规范-2027-01-01.md[SU7S]: F:真相源体系元规范：判定标准、L0-L4登记册、单一真相写作铁律、修订纪律与漂移处理流程 | R:code:docs/README.md,code:docs/00-总览/项目架构与开发规范.md | A:真相源须唯一、权威、可维护、可验证四条件齐备；登记册按L0纪律/L1战略/L2工程/L3领域/L4数据与账册分层，冲突按层号与定位行裁决；铁律含一事实一处声明、引用而非复制、不复述代码、快照豁免、生成物不承载语义；修订用版本头加dated注记，退役登记语义权威已移交；各目录AGENT.md实况为engine与app/auradsp_app，tools/installer以目录README承载同类纪律 | S:不进CI属人工纪律；dated快照禁静默改写；大量文档更新后必须手跑check_doc_links
 项目初衷.md[SG5M]: F:立项动机与愿景源头：现有方案痛点实测与关键设计原则 | R:- | A:记录JamesDSP系/APO/Rootless等实测缺陷与验收对照，分歧时回此文档对齐；2027-01-01按真相源规范补录版本头v1.0 | S:-
 项目架构与开发规范.md[SG8L]: F:工程与代码层面唯一真相源：目录约定、依赖方向、核心与平台分工规范 | R:code:docs/README.md,code:docs/10-架构/Android开发路线与目录重组及首批跨平台兼容方案-2026-12-02.md | A:覆盖engine、core平台层、Flutter应用、installer、test/tools与source只读区；规定构建入口、产物同步、RT安全、版本与分支纪律；Android Rootless口径同步为普通独占/附加/Shizuku/系统全局四模式 | S:所有开发须遵守本文档；临时文件只能放.tmp，source第三方快照禁止就地编译或携带嵌套.git；assets的.irs/.vdc已回溯剔除历史，勿git add -f
 
@@ -1420,7 +1420,7 @@ vm-win10第四轮处置与取证收口-2026-11-10.md[SH4T]: F:第四轮处置与
 新旧问题复核报告-2026-11-20.md[SG4S]: F:2026-11-20新旧问题复核：复核AUD-01、AUD-02并与滚动登记及较早审查未决项对账 | R:- | A:只读复核留证，未改产品代码与现行登记 | S:-
 未决任务复核-2026-10-31.md[SG5L]: F:2026-10-31未决任务复核：逐项回代码与产物取证，清点三轮审查登记物与内存专项后续项；12-16补记E1归属订正 | R:- | A:已修销账、未修写明改法、口径有出入当场纠正，不采信历史文档口径；12-16复核订正E1原始定义=Dart侧_onMessage(全量代码审查-2026-10-24.md:46「980行/35case」)，同日TDD拆为1891→65行与8事件族方法，立项文档迁至../90-归档/10-架构/ | S:不采信历史文档口径；E1归属与完成状态以12-16订正为准
 未决问题清单-2026-10-19.md[SG5L]: F:2026-10-19未决问题清单：曾为唯一权威索引，2026-10-23清零终结 | R:- | A:现仅作历史记录，现行未决登记为未决问题登记-2026-11-13 | S:标题中唯一权威索引称谓已失效，勿再据此取未决项
-未决问题登记-2026-11-13.md[SG9L]: F:未决问题活登记簿：按编号登记仍在册的缺口与遗留项，并追加分期附记记录定罪与闭合。 | R:code:docs/40-回顾/未完问题盘点与闭合报告-2026-12-09.md,code:docs/README.md | A:正文按期登记条目与现状；附记段按日期追加新立项、定罪链与处置结论；闭合以提交哈希或真机实测为证。 | S:历史附记一律追加不原地改写——改写会让已引用的闭合证据失效。闭合只认证据（提交哈希/真机实测/文档明载），口头印象不作销项依据。
+未决问题登记-2026-11-13.md[SG9L]: F:未决问题活登记簿：按编号登记仍在册的缺口与遗留项，并追加分期附记记录定罪与闭合。 | R:code:docs/40-回顾/未完问题盘点与闭合报告-2026-12-09.md,code:docs/README.md | A:正文按期登记条目与现状；附记段按日期追加新立项、定罪链与处置结论；闭合以提交哈希或真机实测为证；2027-01-01按真相源规范补录版本头v1.0。 | S:历史附记一律追加不原地改写——改写会让已引用的闭合证据失效。闭合只认证据（提交哈希/真机实测/文档明载），口头印象不作销项依据。
 监听镜像补全与面板提示收口-2026-11-14.md[SG4T]: F:2026-11-14收口：ASIO-2监听镜像补全与VAIO输出子面板提示修订 | R:- | A:源于业主开发机实测照片指出的两处面板问题 | S:-
 相关组件设计逻辑与复用审查报告-2026-10-12.md[SG4M]: F:2026-10-12相关组件设计逻辑与复用审查：EQ每点Q接入前的组件关系与复用裁定归档 | R:- | A:原始工作记录移入本文档，第四节为归档时已落地修改状态 | S:-
 第三十七轮音频页目检修订收口-2026-11-15.md[SG4T]: F:第三十七轮收口：设置-音频页十项目检修订全落地 | R:- | A:业主对系统页验收通过后给出的音频页修订指令轮 | S:-
@@ -1563,7 +1563,7 @@ spatial_comp_loudness_reengineering_plan.md[SU4S]: F:空间音效与动态压限
 
 ===D:/temp_desktop/Proj/JamesDSP/docs/90-归档/===
 README.md[SG3T]: F:归档区说明：已完结方案与计划的存放口径，含两批归档说明 | R:code:docs/90-归档/归档清单.md | A:2026-11-18首批44件、2026-12-29第二批10件；子目录按原所在目录分置，搬入保留原文件名与日期后缀 | S:-
-归档清单.md[SG3T]: F:归档清单：两批共54件逐件归档理由（首批44件、2026-12-29第二批10件） | R:code:docs/90-归档/README.md | A:第二批10件均为已完成/已被取代/实施已收口的方案调研与实施记录；带日期收口与审查记录原地保留30-审查，ADR/forensics/ui-redesign不动 | S:仍含真机待验或后续阶段的立项保留原目录
+归档清单.md[SG3T]: F:归档清单：两批共54件逐件归档理由（首批44件、2026-12-29第二批10件） | R:code:docs/90-归档/README.md | A:第二批10件均为已完成/已被取代/实施已收口的方案调研与实施记录；带日期收口与审查记录原地保留30-审查，ADR/forensics/ui-redesign不动；2027-01-01按真相源规范补录版本头v1.0 | S:仍含真机待验或后续阶段的立项保留原目录
 
 ===D:/temp_desktop/Proj/JamesDSP/docs/===
 README.md[SG7L]: F:docs导航入口，说明真相源、ADR、方案规划、回顾审查、历史证据与归档分区 | R:code:docs/00-总览/项目架构与开发规范.md,code:docs/00-总览/产品架构总览.md,code:docs/40-回顾/代码审查登记-2026-12-12.md,code:AGENT.md | A:按主题链接架构决策、实施计划与审查记录，标明活文档与历史快照；2026-12-29补登12-27~29现行执行/审查/回顾文档与待处理列表活文档，并新增90-归档第二批10件逐项链接；带日期收口/审查原地保留30-审查；2027-01-01登记真相源/ADR方案/审查回顾三份元规范于§1表首并补录索引版本头v1.0 | S:新增文档须同步索引；dated历史不原地改写；活文档0missing为硬要求，大量更新后手跑check_doc_links未跑不得声称完成

@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-21T02:23:05Z",
-  "updated_at": "2027-01-01T09:37:46Z",
+  "updated_at": "2027-01-01T09:42:11Z",
   "files": {
     ".ai/README.md": {
       "role": "index",
@@ -395,9 +395,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "6ffa027ae4286b45900e8edb3421b89b20da6e4beac9221234cb221698034358",
-      "size": 1294733,
-      "normalized_sha256": "6ffa027ae4286b45900e8edb3421b89b20da6e4beac9221234cb221698034358"
+      "sha256": "ff066792a913a506d2c6c805aed44e5382ca0b13fa553e352f757e4b664f0a1e",
+      "size": 1295082,
+      "normalized_sha256": "ff066792a913a506d2c6c805aed44e5382ca0b13fa553e352f757e4b664f0a1e"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -425,9 +425,9 @@
     },
     "app/auradsp_app/AGENT.md": {
       "role": "index",
-      "sha256": "9ed60135ec83c21cb7269136b521d694ac11d6b4928d2a673d5bb8de151c2cc6",
-      "size": 1698,
-      "normalized_sha256": "d0a1b74670e9881bbe7f639734396946b9098ea15e67d1435200075ff7093162"
+      "sha256": "7ca5b1bb6866cd8474405b1aeaff86f118ea451f22809fde7305094d58bcdd3f",
+      "size": 1802,
+      "normalized_sha256": "ede273d0aeda34a7bf4d6c1ea01bf6750388f12e1271e71970e6c72d3beca9eb"
     },
     "app/auradsp_app/README.md": {
       "role": "index",
@@ -7652,9 +7652,9 @@
     },
     "core/desktop/windows-drivers/README.md": {
       "role": "index",
-      "sha256": "efdb1bd01daa7d1ffcb2dc46688ac28b6dd60cd652485e0041c19c8c39795f8d",
-      "size": 25313,
-      "normalized_sha256": "3ad27c7a4a105a77bed903e39b3f61349cc2f76f5a9df268f84a9aef550eb940"
+      "sha256": "2000883cedcec0b9eec26eff9964dee1ba0ba40996ce04d939dde9bf3c9d8457",
+      "size": 25443,
+      "normalized_sha256": "a1610ba1a38f76577ac569b839c6cc6f0c05054ff4d664496bfd7f1f8070c6ea"
     },
     "core/desktop/windows-drivers/bridge/README.md": {
       "role": "index",
@@ -7964,15 +7964,15 @@
     },
     "docs/00-总览/审查与回顾文档规范-2027-01-01.md": {
       "role": "index",
-      "sha256": "3e41fa159d16798940ea1f146cbeac1dfad0d9acc176dc3626e1a318d8dd3aa6",
-      "size": 7901,
-      "normalized_sha256": "3e41fa159d16798940ea1f146cbeac1dfad0d9acc176dc3626e1a318d8dd3aa6"
+      "sha256": "f4f8237e9bf1d494e2d6a4eca96abde26b3c6893682fe4a8ce9a3cc6aeff1db5",
+      "size": 7945,
+      "normalized_sha256": "f4f8237e9bf1d494e2d6a4eca96abde26b3c6893682fe4a8ce9a3cc6aeff1db5"
     },
     "docs/00-总览/文档真相源规范-2027-01-01.md": {
       "role": "index",
-      "sha256": "755392355179f7a30114f7fd360c5fe192cd98e795a3b756d0bc242d0d88131a",
-      "size": 12048,
-      "normalized_sha256": "755392355179f7a30114f7fd360c5fe192cd98e795a3b756d0bc242d0d88131a"
+      "sha256": "0a09d2ebc0a7d0bdbc9a8cffc5c9a9d24ab488908cf0f9c36591988f794879aa",
+      "size": 12105,
+      "normalized_sha256": "0a09d2ebc0a7d0bdbc9a8cffc5c9a9d24ab488908cf0f9c36591988f794879aa"
     },
     "docs/00-总览/项目初衷.md": {
       "role": "index",
@@ -9572,9 +9572,9 @@
     },
     "docs/30-审查/未决问题登记-2026-11-13.md": {
       "role": "index",
-      "sha256": "b27b109a7f61c49b5041e4eceef008edf2318dd146c3643eff016601b48bea28",
-      "size": 101737,
-      "normalized_sha256": "b27b109a7f61c49b5041e4eceef008edf2318dd146c3643eff016601b48bea28"
+      "sha256": "bc72233dea5166a2725fa2eb3a93f61162338acd6129da43f093680aa104a38a",
+      "size": 101849,
+      "normalized_sha256": "bc72233dea5166a2725fa2eb3a93f61162338acd6129da43f093680aa104a38a"
     },
     "docs/30-审查/泵isolate同步阻塞残余-Phase1复核-2026-12-25.md": {
       "role": "index",
@@ -10568,9 +10568,9 @@
     },
     "docs/90-归档/归档清单.md": {
       "role": "index",
-      "sha256": "85e3983180af34378778c5cc935c89efbb88eb50c69943d53b4c760826ff8af7",
-      "size": 7111,
-      "normalized_sha256": "85e3983180af34378778c5cc935c89efbb88eb50c69943d53b4c760826ff8af7"
+      "sha256": "3d47608d0483a7cad35760e73e606b178718e94bc09e81c60e05f32531f42e75",
+      "size": 7217,
+      "normalized_sha256": "3d47608d0483a7cad35760e73e606b178718e94bc09e81c60e05f32531f42e75"
     },
     "docs/README.md": {
       "role": "index",
