@@ -1,5 +1,7 @@
 # AuraDSP 产品主页 · 设计契约 v9
 
+> 版本：v9（版本随标题演进；2027-01-01 按真相源规范补录显式版本头行）
+
 零构建、纯静态、多文件：`promo-site/index.html` + `assets/`（css / js / fonts / vendor）。
 视觉语言取自 Supabase 的近黑表面、发丝线边框与克制强调色，交互骨架复用
 Anatomy of Air 模板；产品对象替换为程序化 AuraDSP 信号链，不继承模板素材、
