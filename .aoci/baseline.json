@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-21T02:23:05Z",
-  "updated_at": "2027-01-01T09:34:36Z",
+  "updated_at": "2027-01-01T09:37:46Z",
   "files": {
     ".ai/README.md": {
       "role": "index",
@@ -395,9 +395,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "cd7eadd895b03d5a96b5fef03d549112af5aea7a2684c3ec8b96304518477dbd",
-      "size": 1293784,
-      "normalized_sha256": "cd7eadd895b03d5a96b5fef03d549112af5aea7a2684c3ec8b96304518477dbd"
+      "sha256": "6ffa027ae4286b45900e8edb3421b89b20da6e4beac9221234cb221698034358",
+      "size": 1294733,
+      "normalized_sha256": "6ffa027ae4286b45900e8edb3421b89b20da6e4beac9221234cb221698034358"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -7962,6 +7962,12 @@
       "size": 13068,
       "normalized_sha256": "10883cab5df707a74b90022ad429c72ad05b67afd4eb1571b38b19a342cc77de"
     },
+    "docs/00-总览/审查与回顾文档规范-2027-01-01.md": {
+      "role": "index",
+      "sha256": "3e41fa159d16798940ea1f146cbeac1dfad0d9acc176dc3626e1a318d8dd3aa6",
+      "size": 7901,
+      "normalized_sha256": "3e41fa159d16798940ea1f146cbeac1dfad0d9acc176dc3626e1a318d8dd3aa6"
+    },
     "docs/00-总览/文档真相源规范-2027-01-01.md": {
       "role": "index",
       "sha256": "755392355179f7a30114f7fd360c5fe192cd98e795a3b756d0bc242d0d88131a",
@@ -10568,9 +10574,9 @@
     },
     "docs/README.md": {
       "role": "index",
-      "sha256": "72cab2fc78cee308abe66b04017312aa56e4036ceffad5771b1c4fff2548d033",
-      "size": 101135,
-      "normalized_sha256": "d98f6efcbf9e2b41889659a9921fac958d46a7de286f0361cc7191ca1732c0d7"
+      "sha256": "d68b36289da8da583e82e4f515f9ae2bdccaae4ffbdf55b15d461559f6a582ce",
+      "size": 101500,
+      "normalized_sha256": "e7be23b868deaa1753573b413f9f403c22ab4d73d48eaef1bc6ee7aa730cce54"
     },
     "docs/adr/ADR-001-windows-v1-process-level.md": {
       "role": "index",
