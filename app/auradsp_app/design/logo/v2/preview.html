@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<title>AuraDSP · v2 Impulse Core</title>
+<style>
+  @font-face { font-family:'AuraDisplay'; src:url('../../../assets/fonts/BricolageGrotesque.ttf'); font-weight:100 900; }
+  :root { --bg:#0b0d11; --tile:#101319; --line:#242c36; --text:#e8eef2; --dim:#8b9aa6; --ice:#72dce5; --cool:#d9f2f4; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:44px 40px 64px; background:var(--bg); color:var(--text); font-family:'AuraDisplay','Segoe UI',sans-serif; }
+  h1 { font-size:30px; font-weight:700; margin:0 0 6px; letter-spacing:-.01em; }
+  h1 .g { color:var(--ice); }
+  .sub { color:var(--dim); font-family:Consolas,monospace; font-size:12px; letter-spacing:.04em; margin-bottom:34px; }
+  .card { background:#0e1218; border:1px solid var(--line); border-radius:14px; padding:26px; margin-bottom:18px; }
+  .label { font-family:Consolas,monospace; font-size:10px; letter-spacing:.08em; color:var(--dim); margin-bottom:18px; }
+  .hero { display:flex; align-items:center; justify-content:center; padding:40px 24px; border-radius:12px; background:var(--tile); border:1px solid rgba(255,255,255,.05); }
+  .hero img { width:min(430px,86%); }
+  .lighthero { background:#f4f6f8; border-color:#dfe5ea; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+  .row { display:flex; align-items:flex-end; gap:22px; flex-wrap:wrap; }
+  .sz { display:flex; flex-direction:column; align-items:center; gap:8px; }
+  .sz .tile { background:var(--tile); border:1px solid rgba(255,255,255,.06); display:grid; place-items:center; }
+  .sz span { font-family:Consolas,monospace; font-size:10px; color:var(--dim); }
+  .t256 { width:256px; height:256px; border-radius:56px; }
+  .t128 { width:128px; height:128px; border-radius:28px; }
+  .t64 { width:64px; height:64px; border-radius:17px; }
+  .t32 { width:32px; height:32px; border-radius:9px; }
+  .t16 { width:16px; height:16px; border-radius:5px; }
+  .tile img { width:100%; height:100%; display:block; }
+  .lightbg { background:#f4f6f8 !important; border-color:#dfe5ea !important; }
+  .taskbar { display:flex; align-items:center; gap:20px; padding:10px 18px; border-radius:10px; background:#20242a; }
+  .taskbar.light { background:#f0f2f4; margin-top:10px; }
+  .taskbar img { display:block; }
+  .taskbar .cap { font-family:Consolas,monospace; font-size:10px; color:#9aa3b2; margin-right:6px; }
+  .taskbar.light .cap { color:#6e7a86; }
+  .colors { display:grid; grid-template-columns:repeat(6,1fr); gap:10px; }
+  .sw { border-radius:8px; height:74px; border:1px solid rgba(255,255,255,.07); padding:9px 10px; display:flex; flex-direction:column; justify-content:flex-end; font-family:Consolas,monospace; font-size:10px; }
+  .sw b { font-weight:600; letter-spacing:.02em; }
+  .specs { display:grid; grid-template-columns:repeat(3,1fr); gap:18px; color:var(--dim); font-size:13px; line-height:1.65; }
+  .specs b { color:var(--text); display:block; font-size:12px; letter-spacing:.02em; margin-bottom:3px; font-family:Consolas,monospace; }
+  .mono-dark { color:#e8f1f4; } .mono-light { color:#16202b; background:#f4f6f8; border-radius:10px; padding:10px; }
+  .foot { color:var(--dim); font-size:12px; line-height:1.7; }
+  code { font-family:Consolas,monospace; color:var(--ice); }
+  @media (max-width:900px) { .grid2 { grid-template-columns:1fr; } .colors { grid-template-columns:repeat(3,1fr); } .specs { grid-template-columns:1fr; } }
+</style></head><body>
+  <h1>AuraDSP <span class="g">Impulse Core</span></h1>
+  <div class="sub">V2 · DIRECTION D · ICE CYAN / COOL WHITE · 2027-01-02 · OWNER 选定原型：概念集第四象限</div>
+
+  <div class="card">
+    <div class="label">01 / PRIMARY LOCKUP · DARK（原型形态：竖排 + 标语）</div>
+    <div class="hero"><img src="auradsp-lockup-stacked-dark.svg" alt="AuraDSP"></div>
+  </div>
+
+  <div class="card">
+    <div class="label">02 / LIGHT THEME LOCKUP</div>
+    <div class="hero lighthero"><img src="auradsp-lockup-stacked-light.svg" alt="AuraDSP"></div>
+  </div>
+
+  <div class="card">
+    <div class="label">03 / HORIZONTAL LOCKUP（页眉 / 横幅）</div>
+    <div class="hero" style="padding:26px"><img src="auradsp-lockup-dark.svg" style="width:min(560px,90%)" alt=""></div>
+    <div class="hero lighthero" style="padding:26px;margin-top:10px"><img src="auradsp-lockup-light.svg" style="width:min(560px,90%)" alt=""></div>
+  </div>
+
+  <div class="grid2">
+    <div class="card">
+      <div class="label">04 / APP ICON</div>
+      <div class="row">
+        <div class="sz"><div class="tile t256"><img src="icons/auradsp-app-256.png" alt=""></div><span>256</span></div>
+        <div class="sz"><div class="tile t64"><img src="icons/auradsp-app-64.png" alt=""></div><span>64</span></div>
+        <div class="sz"><div class="tile t32"><img src="icons/auradsp-app-32.png" alt=""></div><span>32</span></div>
+        <div class="sz"><div class="tile t16"><img src="icons/auradsp-app-16.png" alt=""></div><span>16</span></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="label">05 / LIGHT BACKGROUND</div>
+      <div class="row">
+        <div class="sz"><div class="tile t128 lightbg"><img src="icons/auradsp-app-128.png" alt=""></div><span>128</span></div>
+        <div class="sz"><div class="tile t64 lightbg"><img src="icons/auradsp-app-64.png" alt=""></div><span>64</span></div>
+        <div class="sz"><div class="tile t32 lightbg"><img src="icons/auradsp-app-32.png" alt=""></div><span>32</span></div>
+        <div class="sz"><div class="tile t16 lightbg"><img src="icons/auradsp-app-16.png" alt=""></div><span>16</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="label">06 / TRAY · 16–40 PX</div>
+    <div class="taskbar">
+      <span class="cap">DARK</span>
+      <img src="icons/auradsp-tray-40.png" width="40" alt=""><img src="icons/auradsp-tray-32.png" width="32" alt="">
+      <img src="icons/auradsp-tray-24.png" width="24" alt=""><img src="icons/auradsp-tray-20.png" width="20" alt="">
+      <img src="icons/auradsp-tray-16.png" width="16" alt="">
+    </div>
+    <div class="taskbar light">
+      <span class="cap">LIGHT</span>
+      <img src="icons/auradsp-tray-dark-40.png" width="40" alt=""><img src="icons/auradsp-tray-dark-32.png" width="32" alt="">
+      <img src="icons/auradsp-tray-dark-24.png" width="24" alt=""><img src="icons/auradsp-tray-dark-20.png" width="20" alt="">
+      <img src="icons/auradsp-tray-dark-16.png" width="16" alt="">
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="label">07 / SYMBOL · MONO · WORDMARK</div>
+    <div class="row" style="align-items:center">
+      <img src="auradsp-mark.svg" width="120" alt="">
+      <span class="mono-dark"><img src="auradsp-mark-mono.svg" width="96" alt=""></span>
+      <span class="mono-light"><img src="auradsp-mark-mono.svg" width="96" alt=""></span>
+      <img src="auradsp-wordmark-two-dark.svg" width="340" alt="">
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="label">08 / COLOR（docx §07 统一视觉系统建议色）</div>
+    <div class="colors">
+      <div class="sw" style="background:#101319;color:#D9F2F4"><b>#101319</b><span>石墨黑 · 深色底</span></div>
+      <div class="sw" style="background:#72DCE5;color:#062A30"><b>#72DCE5</b><span>冰青 · 主识别</span></div>
+      <div class="sw" style="background:#D9F2F4;color:#101319"><b>#D9F2F4</b><span>冷白 · 反白</span></div>
+      <div class="sw" style="background:#8B9AA6;color:#101319"><b>#8B9AA6</b><span>蓝灰 · 辅助</span></div>
+      <div class="sw" style="background:#0E7490;color:#fff"><b>#0E7490</b><span>浅底冲激</span></div>
+      <div class="sw" style="background:#16202B;color:#D9F2F4"><b>#16202B</b><span>浅底字标</span></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="label">09 / SPECS</div>
+    <div class="specs">
+      <div><b>CONSTRUCTION</b>256 网格；断环 R=96、笔画 13、四弧各 62°，上/下/左/右留 28° 缺口；冲激基线 y=128，主峰 (128,26)、谷 (141,198)，双 blip 峰 y=108，尾线 x=18/238，笔画 10，圆头圆角。</div>
+      <div><b>CLEAR SPACE</b>竖排锁定最小留白 = 字标大写高度的 50%；图标四周至少保留圆角半径的 1/2。标语 IMPULSE CORE 字距 +150 font units，两侧短划与标语同色。</div>
+      <div><b>MINIMUM SIZE</b>符号单独 ≥16px；横排锁定 ≥96px 宽。16/20/24px App 与托盘用简化版（去尾线/blip、环笔画 19、冲激笔画 15）。</div>
+    </div>
+  </div>
+
+  <p class="foot">字标已转曲（Bricolage Grotesque 700，双色 Aura/DSP），不依赖字体。<br>
+  全套导出：<code>icons/auradsp-app-*.png</code>（16–1024）、<code>icons/auradsp.ico</code>、<code>icons/auradsp-tray.ico</code>、竖排/横排锁定 PNG。<br>
+  重建：<code>python app/auradsp_app/design/logo/v2/build_assets.py</code>。定稿以 owner 目检为准；目检通过后统一替换各端与官网图标。</p>
+</body></html>
