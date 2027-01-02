@@ -205,7 +205,8 @@ public final class EffectCore {
             lastSetParams.put(name, copy);
             lastSetParamsBytes += copy.length;
         }
-        if (effects.isEmpty()) return false;
+        // 无活句柄时已进 lastSetParams 回放缓存，按已接收返回（与 App 侧桥一致）。
+        if (effects.isEmpty()) return true;
         byte[] area = buildParamArea(name);
         boolean ok = false;
         for (Map.Entry<Integer, AudioEffect> en : effects.entrySet()) {

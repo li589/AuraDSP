@@ -40,6 +40,12 @@ import 'eel_editor_support.dart';
 /// 8KB 在 200KB 单行脚本上约 25 段，实测额外高度约 0.7%。
 const int kSegmentedChunkChars = 8 * 1024;
 
+/// 超大脚本阈值：超过后只排版视口附近段落，其余段落按行数/折行估算
+/// 高度（滚动到附近再按需排版）。中/小脚本仍全量精确排版，几何与既有
+/// 测试口径不变；400KB 级脚本的缩放/主题切换从整稿重排（约 200ms+）
+/// 降到只排可见段（约数毫秒）。
+const int kSegmentedLazyThreshold = 256 * 1024;
+
 /// 一条已排版段落。
 class _TextSegment {
   _TextSegment({
@@ -52,7 +58,9 @@ class _TextSegment {
 
   final int start;
   final int end;
-  final TextPainter painter;
+
+  /// 超大脚本按需排版：未进入视口前为 null，高度为估算值。
+  TextPainter? painter;
   double top;
   double height;
 }
@@ -113,7 +121,8 @@ class _SegmentBuild {
 
   void dispose() {
     for (final s in segments) {
-      s.painter.dispose();
+      s.painter?.dispose();
+      s.painter = null;
     }
     segments.clear();
   }
@@ -219,6 +228,7 @@ class RenderSegmentedEditor extends RenderBox {
   double _cursorWidth;
   VoidCallback? _onGeometryChanged;
   bool _geometryCallbackScheduled = false;
+  bool _relayoutScheduled = false;
 
   final List<_TextSegment> _segments = [];
   _SegmentBuild? _dryCache;
@@ -226,6 +236,20 @@ class RenderSegmentedEditor extends RenderBox {
   double _lineHeight = 0;
   double _contentWidth = 0;
   bool _segmentsDirty = true;
+
+  // 文本相关缓存：缩放/主题切换只改样式与颜色，不重复分词/切段。
+  String? _tokenCacheText;
+  List<EelToken> _tokenCache = const [];
+  String? _errorCacheText;
+  Set<int>? _errorCacheLines;
+  List<(int, int)> _errorRangeCache = const [];
+  String? _splitCacheText;
+  List<(int, int)> _splitCache = const [];
+  List<EelToken> _activeTokens = const [];
+  List<(int, int)> _activeErrorRanges = const [];
+  bool _activeColorOnly = false;
+  bool _lazy = false;
+  double _activeCharWidth = 7.0;
 
   String? _lastText;
   Set<int>? _lastErrorLines;
@@ -371,6 +395,10 @@ class RenderSegmentedEditor extends RenderBox {
 
   int get segmentCount => _segments.length;
 
+  /// 当前已真正排版的段数（超大脚本按需排版时小于 segmentCount）。
+  int get laidOutSegmentCount =>
+      _segments.where((s) => s.painter != null).length;
+
   /// 各段覆盖的文本区间（测试与诊断用）。
   List<(int, int)> get segmentRanges =>
       [for (final s in _segments) (s.start, s.end)];
@@ -403,7 +431,8 @@ class RenderSegmentedEditor extends RenderBox {
 
   void _disposeSegments() {
     for (final s in _segments) {
-      s.painter.dispose();
+      s.painter?.dispose();
+      s.painter = null;
     }
     _segments.clear();
   }
@@ -424,6 +453,9 @@ class RenderSegmentedEditor extends RenderBox {
 
   void _onScrollChanged() {
     markNeedsPaint();
+    if (_lazy && attached && _hasUnbuiltVisible()) {
+      markNeedsLayout();
+    }
   }
 
   double _widthFor(BoxConstraints constraints) {
@@ -452,75 +484,355 @@ class RenderSegmentedEditor extends RenderBox {
         _lastIsDark == _isDark;
   }
 
+  List<EelToken> _tokensFor(String text) {
+    if (identical(_tokenCacheText, text)) return _tokenCache;
+    final tokens = EelSyntaxHighlighter.tokenize(text);
+    _tokenCacheText = text;
+    _tokenCache = tokens;
+    return tokens;
+  }
+
+  List<(int, int)> _errorRangesFor(String text, Set<int> errors) {
+    final cachedLines = _errorCacheLines;
+    if (identical(_errorCacheText, text) &&
+        cachedLines != null &&
+        cachedLines.length == errors.length &&
+        cachedLines.containsAll(errors)) {
+      return _errorRangeCache;
+    }
+    final ranges = EelSyntaxHighlighter.errorRangesFor(text, errors);
+    _errorCacheText = text;
+    _errorCacheLines = Set<int>.unmodifiable(errors);
+    _errorRangeCache = ranges;
+    return ranges;
+  }
+
+  List<(int, int)> _splitFor(String text) {
+    if (identical(_splitCacheText, text)) return _splitCache;
+    final ranges = _splitSegments(text);
+    _splitCacheText = text;
+    _splitCache = ranges;
+    return ranges;
+  }
+
+  ({TextPainter painter, double height}) _layoutSegment(
+    int start,
+    int end,
+    double contentWidth,
+    String text,
+    List<EelToken> allTokens,
+    List<(int, int)> allErrorRanges,
+    bool colorOnly,
+  ) {
+    final runs = EelSyntaxHighlighter.buildRunsInRange(
+      text: text,
+      start: start,
+      end: end,
+      baseStyle: _style,
+      isDark: _isDark,
+      allTokens: allTokens,
+      allErrorRanges: allErrorRanges,
+      colorOnly: colorOnly,
+    );
+    final children = <InlineSpan>[];
+    for (final run in runs) {
+      if (run.end <= start || run.start >= end) continue;
+      final a = math.max(run.start, start);
+      final b = math.min(run.end, end);
+      if (b > a) {
+        children.add(TextSpan(
+          text: text.substring(a, b),
+          style: run.style,
+        ));
+      }
+    }
+    final span = children.isEmpty
+        ? TextSpan(style: _style, text: '')
+        : TextSpan(children: children);
+    final painter = TextPainter(
+      text: span,
+      textAlign: TextAlign.left,
+      textDirection: _textDirection,
+      textScaler: _textScaler,
+      locale: _locale,
+      strutStyle: _strutStyle,
+      maxLines: null,
+    )..layout(maxWidth: contentWidth);
+    var height = painter.height;
+    // 非末段若以换行结尾，TextPainter 会把换行后的空行也算进高度；
+    // 这个空行由下一段的首行承接，这里扣掉一行，避免每个段边界多一行。
+    if (end < text.length && end > start) {
+      final lastUnit = text.codeUnitAt(end - 1);
+      if (lastUnit == 0x0A || lastUnit == 0x0D) {
+        final lineHeight = painter.preferredLineHeight;
+        if (height > lineHeight) height -= lineHeight;
+      }
+    }
+    return (painter: painter, height: height);
+  }
+
+  double _measureLineHeight(double contentWidth) {
+    final tp = TextPainter(
+      text: TextSpan(text: 'M', style: _style),
+      textDirection: _textDirection,
+      textScaler: _textScaler,
+      locale: _locale,
+      strutStyle: _strutStyle,
+      maxLines: 1,
+    )..layout(maxWidth: contentWidth);
+    final h = tp.preferredLineHeight;
+    tp.dispose();
+    return h > 0 ? h : 16.0;
+  }
+
+  double _measureCharWidth(double contentWidth) {
+    const sample = 'MMMMMMMMMMMMMMMMMMMM';
+    final tp = TextPainter(
+      text: TextSpan(text: sample, style: _style),
+      textDirection: _textDirection,
+      textScaler: _textScaler,
+      locale: _locale,
+      strutStyle: _strutStyle,
+      maxLines: 1,
+    )..layout(maxWidth: contentWidth);
+    final w = tp.width / sample.length;
+    tp.dispose();
+    return w > 0.1 ? w : 7.0;
+  }
+
+  double _estimateSegmentHeight(
+    String text,
+    int start,
+    int end,
+    double lineHeight,
+    double charWidth,
+    double contentWidth,
+  ) {
+    final maxChars = math.max(1, (contentWidth / charWidth).floor());
+    final slice = text.substring(start, end);
+    final parts = slice.split('\n');
+    // 段尾换行不产生本段额外行（与 _layoutSegment 扣一行同口径）。
+    final endWithNewline = slice.isNotEmpty && slice.endsWith('\n');
+    var count = endWithNewline ? parts.length - 1 : parts.length;
+    if (count < 0) count = 0;
+    var visualLines = 0;
+    for (var i = 0; i < count; i++) {
+      final line = parts[i];
+      final len = line.endsWith('\r') ? line.length - 1 : line.length;
+      visualLines += len <= maxChars ? 1 : ((len + maxChars - 1) ~/ maxChars);
+    }
+    if (visualLines < 1) visualLines = 1;
+    return visualLines * lineHeight;
+  }
+
+  void _recomputeTops(List<_TextSegment> segments) {
+    var top = 0.0;
+    for (final seg in segments) {
+      seg.top = top;
+      top += seg.height;
+    }
+  }
+
+  TextPainter? _ensurePainter(_TextSegment seg) {
+    if (seg.painter != null) return seg.painter;
+    if (!_lazy) return null;
+    final text = _controller.text;
+    final built = _layoutSegment(
+      seg.start,
+      seg.end,
+      _contentWidth > 0 ? _contentWidth : 1.0,
+      text,
+      _activeTokens,
+      _activeErrorRanges,
+      _activeColorOnly,
+    );
+    seg.painter = built.painter;
+    final oldHeight = seg.height;
+    seg.height = built.height;
+    if ((oldHeight - built.height).abs() > 0.01) {
+      _recomputeTops(_segments);
+      var top = 0.0;
+      for (final s in _segments) {
+        top += s.height;
+      }
+      _totalHeight = _padding.vertical + top;
+      if (attached && !_relayoutScheduled) {
+        _relayoutScheduled = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _relayoutScheduled = false;
+          if (attached && !debugNeedsLayout) markNeedsLayout();
+        });
+      }
+    }
+    return seg.painter;
+  }
+
+  bool _hasUnbuiltVisible() {
+    if (_segments.isEmpty) return false;
+    final viewTop = _scrollOffset() - _padding.top;
+    final vh = _viewportHeight > 0 ? _viewportHeight : 600.0;
+    final viewBottom = viewTop + vh;
+    for (final seg in _segments) {
+      if (seg.top + seg.height < viewTop) continue;
+      if (seg.top > viewBottom) break;
+      if (seg.painter == null) return true;
+    }
+    return false;
+  }
+
+  bool _ensureVisibleBuilt() {
+    if (!_lazy || _segments.isEmpty) return false;
+    final viewTop = _scrollOffset() - _padding.top;
+    final vh = _viewportHeight > 0 ? _viewportHeight : 600.0;
+    // 上下各多排一段，减少连续滚动时逐帧补排。
+    final viewBottom = viewTop + vh;
+    final toBuild = <_TextSegment>[];
+    _TextSegment? before;
+    _TextSegment? after;
+    for (final seg in _segments) {
+      final segBottom = seg.top + seg.height;
+      if (segBottom < viewTop) {
+        before = seg;
+        continue;
+      }
+      if (seg.top > viewBottom) {
+        after = seg;
+        break;
+      }
+      if (seg.painter == null) toBuild.add(seg);
+    }
+    if (before != null && before.painter == null) toBuild.add(before);
+    if (after != null && after.painter == null) toBuild.add(after);
+    if (toBuild.isEmpty) return false;
+    final text = _controller.text;
+    for (final seg in toBuild) {
+      final built = _layoutSegment(
+        seg.start,
+        seg.end,
+        _contentWidth > 0 ? _contentWidth : 1.0,
+        text,
+        _activeTokens,
+        _activeErrorRanges,
+        _activeColorOnly,
+      );
+      seg.painter?.dispose();
+      seg.painter = built.painter;
+      seg.height = built.height;
+    }
+    _recomputeTops(_segments);
+    var top = 0.0;
+    for (final s in _segments) {
+      top += s.height;
+    }
+    _totalHeight = _padding.vertical + top;
+    return true;
+  }
+
   _SegmentBuild _buildSegments(double contentWidth) {
     final text = _controller.text;
     final errors = _controller.errorLines;
-    final allTokens = EelSyntaxHighlighter.tokenize(text);
-    final allErrorRanges =
-        EelSyntaxHighlighter.errorRangesFor(text, errors);
+    final allTokens = _tokensFor(text);
+    final allErrorRanges = _errorRangesFor(text, errors);
     // 大脚本只保留颜色、去掉粗体/斜体：每段颜色仍全量着色，但 SkParagraph
     // 的字体效果 run 成本高 3–10 倍，全稿字体效果会让导入/滚动排版明显卡顿。
     final colorOnly = text.length > 128 * 1024;
-    final ranges = _splitSegments(text);
+    final lazy = text.length > kSegmentedLazyThreshold;
+    _activeTokens = allTokens;
+    _activeErrorRanges = allErrorRanges;
+    _activeColorOnly = colorOnly;
+    _lazy = lazy;
+    final ranges = _splitFor(text);
     final segments = <_TextSegment>[];
-    var top = 0.0;
-    for (final (start, end) in ranges) {
-      final runs = EelSyntaxHighlighter.buildRunsInRange(
-        text: text,
-        start: start,
-        end: end,
-        baseStyle: _style,
-        isDark: _isDark,
-        allTokens: allTokens,
-        allErrorRanges: allErrorRanges,
-        colorOnly: colorOnly,
-      );
-      final children = <InlineSpan>[];
-      for (final run in runs) {
-        if (run.end <= start || run.start >= end) continue;
-        final a = math.max(run.start, start);
-        final b = math.min(run.end, end);
-        if (b > a) {
-          children.add(TextSpan(
-            text: text.substring(a, b),
-            style: run.style,
-          ));
-        }
+    if (!lazy) {
+      var top = 0.0;
+      for (final (start, end) in ranges) {
+        final built = _layoutSegment(
+          start,
+          end,
+          contentWidth,
+          text,
+          allTokens,
+          allErrorRanges,
+          colorOnly,
+        );
+        segments.add(_TextSegment(
+          start: start,
+          end: end,
+          painter: built.painter,
+          top: top,
+          height: built.height,
+        ));
+        top += built.height;
       }
-      final span = children.isEmpty
-          ? TextSpan(style: _style, text: '')
-          : TextSpan(children: children);
-      final painter = TextPainter(
-        text: span,
-        textAlign: TextAlign.left,
-        textDirection: _textDirection,
-        textScaler: _textScaler,
-        locale: _locale,
-        strutStyle: _strutStyle,
-        maxLines: null,
-      )..layout(maxWidth: contentWidth);
-      var height = painter.height;
-      // 非末段若以换行结尾，TextPainter 会把换行后的空行也算进高度；
-      // 这个空行由下一段的首行承接，这里扣掉一行，避免每个段边界多一行。
-      if (end < text.length && end > start) {
-        final lastUnit = text.codeUnitAt(end - 1);
-        if (lastUnit == 0x0A || lastUnit == 0x0D) {
-          final lineHeight = painter.preferredLineHeight;
-          if (height > lineHeight) height -= lineHeight;
-        }
+    } else {
+      final lineHeight = _measureLineHeight(contentWidth);
+      final charWidth = _measureCharWidth(contentWidth);
+      _activeCharWidth = charWidth;
+      var top = 0.0;
+      for (final (start, end) in ranges) {
+        final height = _estimateSegmentHeight(
+          text,
+          start,
+          end,
+          lineHeight,
+          charWidth,
+          contentWidth,
+        );
+        segments.add(_TextSegment(
+          start: start,
+          end: end,
+          painter: null,
+          top: top,
+          height: height,
+        ));
+        top += height;
       }
-      segments.add(_TextSegment(
-        start: start,
-        end: end,
-        painter: painter,
-        top: top,
-        height: height,
-      ));
-      top += height;
+      final viewTop = _scrollOffset() - _padding.top;
+      final vh = _viewportHeight > 0 ? _viewportHeight : 600.0;
+      final viewBottom = viewTop + vh;
+      _TextSegment? before;
+      _TextSegment? after;
+      final visible = <_TextSegment>[];
+      for (final seg in segments) {
+        final segBottom = seg.top + seg.height;
+        if (segBottom < viewTop) {
+          before = seg;
+          continue;
+        }
+        if (seg.top > viewBottom) {
+          after = seg;
+          break;
+        }
+        visible.add(seg);
+      }
+      if (before != null) visible.add(before);
+      if (after != null) visible.add(after);
+      for (final seg in visible) {
+        final built = _layoutSegment(
+          seg.start,
+          seg.end,
+          contentWidth,
+          text,
+          allTokens,
+          allErrorRanges,
+          colorOnly,
+        );
+        seg.painter = built.painter;
+        seg.height = built.height;
+      }
+      _recomputeTops(segments);
+      top = 0.0;
+      for (final seg in segments) {
+        top += seg.height;
+      }
     }
     var lineHeight = 0.0;
     if (segments.isNotEmpty) {
-      lineHeight = segments.first.painter.preferredLineHeight;
+      if (segments.first.painter != null) {
+        lineHeight = segments.first.painter!.preferredLineHeight;
+      } else {
+        lineHeight = _measureLineHeight(contentWidth);
+      }
     }
     if (!(lineHeight > 0)) {
       final tp = TextPainter(
@@ -534,9 +846,10 @@ class RenderSegmentedEditor extends RenderBox {
       lineHeight = tp.preferredLineHeight;
       tp.dispose();
     }
-    return _SegmentBuild(
+    final build = _SegmentBuild(
       segments: segments,
-      totalHeight: _padding.vertical + top,
+      totalHeight: _padding.vertical +
+          (segments.isEmpty ? 0.0 : segments.last.top + segments.last.height),
       lineHeight: lineHeight,
       contentWidth: contentWidth,
       text: text,
@@ -548,6 +861,7 @@ class RenderSegmentedEditor extends RenderBox {
       locale: _locale,
       isDark: _isDark,
     );
+    return build;
   }
 
   void _ensureSegments(double width) {
@@ -559,6 +873,15 @@ class RenderSegmentedEditor extends RenderBox {
       text: text,
       errorLines: errors,
     )) {
+      if (_lazy && _ensureVisibleBuilt()) {
+        if (_onGeometryChanged != null && !_geometryCallbackScheduled) {
+          _geometryCallbackScheduled = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            _geometryCallbackScheduled = false;
+            if (attached) _onGeometryChanged?.call();
+          });
+        }
+      }
       return;
     }
     final dry = _dryCache;
@@ -597,6 +920,10 @@ class RenderSegmentedEditor extends RenderBox {
     _lastIsDark = build.isDark;
     _lastContentWidth = build.contentWidth;
     _segmentsDirty = false;
+    if (_lazy && _ensureVisibleBuilt()) {
+      _totalHeight = _padding.vertical +
+          (_segments.isEmpty ? 0.0 : _segments.last.top + _segments.last.height);
+    }
     if (_onGeometryChanged != null && !_geometryCallbackScheduled) {
       _geometryCallbackScheduled = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -618,6 +945,7 @@ class RenderSegmentedEditor extends RenderBox {
       text: text,
       errorLines: errors,
     )) {
+      if (_lazy) _ensureVisibleBuilt();
       height = _totalHeight;
     } else {
       final dry = _dryCache;
@@ -679,8 +1007,10 @@ class RenderSegmentedEditor extends RenderBox {
   Rect _caretRectInContent(int offset) {
     final seg = _segmentForOffset(offset);
     if (seg == null) return Rect.zero;
+    final painter = _ensurePainter(seg);
+    if (painter == null) return Rect.zero;
     final local = (offset - seg.start).clamp(0, seg.end - seg.start);
-    final caret = seg.painter.getOffsetForCaret(
+    final caret = painter.getOffsetForCaret(
       TextPosition(offset: local),
       Rect.fromLTWH(0, 0, _cursorWidth, _lineHeight),
     );
@@ -752,10 +1082,27 @@ class RenderSegmentedEditor extends RenderBox {
   double? topOfLine(int index) {
     final starts = _controller.lineIndex.starts;
     if (index < 0 || index >= starts.length) return null;
-    final seg = _segmentForOffset(starts[index], preferNext: true);
+    final lineStart = starts[index];
+    final seg = _segmentForOffset(lineStart, preferNext: true);
     if (seg == null) return null;
-    final local = (starts[index] - seg.start).clamp(0, seg.end - seg.start);
-    final caret = seg.painter.getOffsetForCaret(
+    if (seg.painter == null && _lazy) {
+      // 超大脚本未排版段：按估算行数给出行顶（行号栏二分查找/滚动定位
+      // 只查行顶，不能为了查一行把 8KB 段真的排出来）。
+      if (lineStart <= seg.start) return _padding.top + seg.top;
+      final prefixHeight = _estimateSegmentHeight(
+        _controller.text,
+        seg.start,
+        lineStart,
+        _lineHeight > 0 ? _lineHeight : 16.0,
+        _activeCharWidth,
+        _contentWidth > 0 ? _contentWidth : 1.0,
+      );
+      return _padding.top + seg.top + prefixHeight;
+    }
+    final painter = _ensurePainter(seg);
+    if (painter == null) return null;
+    final local = (lineStart - seg.start).clamp(0, seg.end - seg.start);
+    final caret = painter.getOffsetForCaret(
       TextPosition(offset: local),
       Rect.fromLTWH(0, 0, _cursorWidth, _lineHeight),
     );
@@ -766,7 +1113,9 @@ class RenderSegmentedEditor extends RenderBox {
   /// 首行重复画一层。
   List<TextBox> _boxesForSegment(_TextSegment seg, TextSelection local) {
     final out = <TextBox>[];
-    for (final box in seg.painter.getBoxesForSelection(
+    final painter = _ensurePainter(seg);
+    if (painter == null) return out;
+    for (final box in painter.getBoxesForSelection(
       local,
       boxHeightStyle: ui.BoxHeightStyle.max,
     )) {
@@ -796,14 +1145,16 @@ class RenderSegmentedEditor extends RenderBox {
     }
     var a = local.start;
     var b = local.end;
+    final painter = _ensurePainter(seg);
+    if (painter == null) return null;
     if (viewportTop != null && segTop < viewportTop) {
       final y = (viewportTop - segTop).clamp(0.0, seg.height);
-      final pos = seg.painter.getPositionForOffset(Offset(0, y));
+      final pos = painter.getPositionForOffset(Offset(0, y));
       a = math.max(a, pos.offset);
     }
     if (viewportBottom != null && segTop + seg.height > viewportBottom) {
       final y = (viewportBottom - segTop).clamp(0.0, seg.height);
-      final pos = seg.painter.getPositionForOffset(Offset(_contentWidth, y));
+      final pos = painter.getPositionForOffset(Offset(_contentWidth, y));
       b = math.min(b, pos.offset);
     }
     if (b <= a) return null;
@@ -916,8 +1267,9 @@ class RenderSegmentedEditor extends RenderBox {
       final localY = (top - (_padding.top + first.top))
           .clamp(0.0, math.max(0.0, first.height - 0.01))
           .toDouble();
-      final pos = first.painter.getPositionForOffset(Offset(0, localY));
-      startOffset = (first.start + pos.offset).clamp(0, textLen);
+      final painter = _ensurePainter(first);
+      final pos = painter?.getPositionForOffset(Offset(0, localY));
+      startOffset = (first.start + (pos?.offset ?? 0)).clamp(0, textLen);
     }
     int endOffset;
     if (identical(last, _segments.last) &&
@@ -927,9 +1279,10 @@ class RenderSegmentedEditor extends RenderBox {
       final localY = (bottom - (_padding.top + last.top))
           .clamp(0.0, math.max(0.0, last.height - 0.01))
           .toDouble();
-      final pos =
-          last.painter.getPositionForOffset(Offset(_contentWidth, localY));
-      endOffset = (last.start + pos.offset).clamp(0, textLen);
+      final painter = _ensurePainter(last);
+      final pos = painter?.getPositionForOffset(Offset(_contentWidth, localY));
+      endOffset = (last.start + (pos?.offset ?? last.end - last.start))
+          .clamp(0, textLen);
     }
     if (endOffset < startOffset) endOffset = startOffset;
     return (startOffset, endOffset);
@@ -961,7 +1314,9 @@ class RenderSegmentedEditor extends RenderBox {
       content.dx - _padding.left,
       (y - seg.top).clamp(0.0, math.max(0.0, seg.height - 0.01)),
     );
-    final pos = seg.painter.getPositionForOffset(local);
+    final painter = _ensurePainter(seg);
+    if (painter == null) return TextPosition(offset: seg.start);
+    final pos = painter.getPositionForOffset(local);
     final global = (seg.start + pos.offset).clamp(0, _controller.text.length);
     return TextPosition(offset: global, affinity: pos.affinity);
   }
@@ -970,8 +1325,10 @@ class RenderSegmentedEditor extends RenderBox {
   TextRange wordBoundaryAt(int offset) {
     final seg = _segmentForOffset(offset);
     if (seg == null) return TextRange(start: offset, end: offset);
+    final painter = _ensurePainter(seg);
+    if (painter == null) return TextRange(start: offset, end: offset);
     final local = (offset - seg.start).clamp(0, seg.end - seg.start);
-    final range = seg.painter.getWordBoundary(TextPosition(offset: local));
+    final range = painter.getWordBoundary(TextPosition(offset: local));
     return TextRange(
       start: (seg.start + range.start).clamp(0, _controller.text.length),
       end: (seg.start + range.end).clamp(0, _controller.text.length),
@@ -1015,7 +1372,9 @@ class RenderSegmentedEditor extends RenderBox {
       caret.left - _padding.left,
       (contentY - seg.top).clamp(0.0, math.max(0.0, seg.height - 0.01)),
     );
-    final pos = seg.painter.getPositionForOffset(local);
+    final painter = _ensurePainter(seg);
+    if (painter == null) return null;
+    final pos = painter.getPositionForOffset(local);
     return (seg.start + pos.offset).clamp(0, textLen);
   }
 
@@ -1076,7 +1435,8 @@ class RenderSegmentedEditor extends RenderBox {
 
     // 文本。
     for (final seg in visible) {
-      seg.painter.paint(
+      final painter = _ensurePainter(seg);
+      painter?.paint(
         canvas,
         offset + Offset(_padding.left, _padding.top + seg.top),
       );
@@ -1282,7 +1642,8 @@ class SegmentedCodeEditor extends StatefulWidget {
   State<SegmentedCodeEditor> createState() => _SegmentedCodeEditorState();
 }
 
-class _SegmentedCodeEditorState extends State<SegmentedCodeEditor> {
+class _SegmentedCodeEditorState extends State<SegmentedCodeEditor>
+    with SingleTickerProviderStateMixin {
   final GlobalKey _renderKey = GlobalKey();
   final GlobalKey _stackKey = GlobalKey();
   final GlobalKey<EditableTextState> _hiddenEditorKey =
@@ -1311,6 +1672,22 @@ class _SegmentedCodeEditorState extends State<SegmentedCodeEditor> {
   bool _touchScrolling = false;
   bool _longPressSelecting = false;
   int? _pendingTouchTapOffset;
+  late final AnimationController _flingController;
+
+  // 隐藏输入代理（只负责键盘/IME/撤销，不参与显示）的样式固定，不随
+  // 编辑器字号缩放/主题切换变化：否则每次缩放/换主题都会让它重排整篇
+  // 大脚本（400KB 单行约 100ms+），成为卡顿主因。IME 候选窗定位通过
+  // 可见编辑器光标矩形反推 transform，不依赖隐藏代理的字号。
+  static const TextStyle _kHiddenProxyStyle = TextStyle(
+    fontSize: 12.5,
+    height: 1.5,
+    color: Colors.transparent,
+  );
+  static const StrutStyle _kHiddenProxyStrut = StrutStyle(
+    fontSize: 12.5,
+    height: 1.5,
+    forceStrutHeight: true,
+  );
 
   RenderSegmentedEditor? get _renderObject {
     final ro = _renderKey.currentContext?.findRenderObject();
@@ -1320,6 +1697,8 @@ class _SegmentedCodeEditorState extends State<SegmentedCodeEditor> {
   @override
   void initState() {
     super.initState();
+    _flingController = AnimationController.unbounded(vsync: this)
+      ..addListener(_onFlingTick);
     _hasFocus = widget.focusNode.hasFocus;
     widget.focusNode.addListener(_onFocusChanged);
     widget.scrollController.addListener(_onScrollChanged);
@@ -1362,9 +1741,11 @@ class _SegmentedCodeEditorState extends State<SegmentedCodeEditor> {
     _restoreKeyHandler(widget.focusNode);
     widget.controller.removeListener(_onControllerChanged);
     _stopAutoScroll();
+    _stopFling();
     _cancelLongPress();
     _hideContextMenu();
     _blinkTimer?.cancel();
+    _flingController.dispose();
     _cursorVisible.dispose();
     super.dispose();
   }
@@ -1396,8 +1777,23 @@ class _SegmentedCodeEditorState extends State<SegmentedCodeEditor> {
   }
 
   void _onScrollChanged() {
-    _hideContextMenu();
+    if (!_longPressSelecting) _hideContextMenu();
     _scheduleImeProxyUpdate();
+  }
+
+  void _onFlingTick() {
+    if (!mounted) return;
+    final ctrl = widget.scrollController;
+    if (!ctrl.hasClients) return;
+    final pos = ctrl.position;
+    final target = _flingController.value
+        .clamp(pos.minScrollExtent, pos.maxScrollExtent)
+        .toDouble();
+    if ((target - pos.pixels).abs() > 0.01) ctrl.jumpTo(target);
+  }
+
+  void _stopFling() {
+    if (_flingController.isAnimating) _flingController.stop();
   }
 
   void _onHiddenTapOutside(PointerDownEvent event) {
@@ -1471,6 +1867,9 @@ class _SegmentedCodeEditorState extends State<SegmentedCodeEditor> {
       _lastTapPosition = null;
       final textPos = ro.getPositionForViewportOffset(start);
       final range = ro.wordBoundaryAt(textPos.offset);
+      // 长按选区要显示首尾选择手柄（手柄绘制依赖焦点态）；桌面/外接键
+      // 盘不会因此弹软键盘，移动端长按选词后也允许直接复制/全选。
+      widget.focusNode.requestFocus();
       widget.controller.selection = TextSelection(
         baseOffset: range.start,
         extentOffset: range.end,
@@ -1480,27 +1879,31 @@ class _SegmentedCodeEditorState extends State<SegmentedCodeEditor> {
       _dragAnchor = range.start;
       _lastDragPosition = start;
       _startBlink();
-      final boxes = ro.boxesForSelection(widget.controller.selection);
-      Offset? primary;
-      Offset? secondary;
-      if (boxes.isNotEmpty) {
-        final first = boxes.first;
-        final last = boxes.last;
-        final scroll = ro.scrollOffset;
-        primary = ro.localToGlobal(Offset(
-          (first.left + first.right) / 2,
-          first.top + scroll,
-        ));
-        secondary = ro.localToGlobal(Offset(
-          (last.left + last.right) / 2,
-          last.bottom + scroll,
-        ));
-      }
-      _showContextMenu(
-        primary ?? ro.localToGlobal(Offset.zero),
-        secondaryAnchor: secondary,
-      );
+      _showSelectionContextMenu(ro);
     });
+  }
+
+  void _showSelectionContextMenu(RenderSegmentedEditor ro) {
+    final boxes = ro.boxesForSelection(widget.controller.selection);
+    Offset? primary;
+    Offset? secondary;
+    if (boxes.isNotEmpty) {
+      final first = boxes.first;
+      final last = boxes.last;
+      // boxesForSelection 返回视口局部坐标（已减滚动偏移），直接转全局。
+      primary = ro.localToGlobal(Offset(
+        (first.left + first.right) / 2,
+        first.top,
+      ));
+      secondary = ro.localToGlobal(Offset(
+        (last.left + last.right) / 2,
+        last.bottom,
+      ));
+    }
+    _showContextMenu(
+      primary ?? ro.localToGlobal(Offset.zero),
+      secondaryAnchor: secondary,
+    );
   }
 
   void _hideContextMenu() {
@@ -1696,7 +2099,9 @@ class _SegmentedCodeEditorState extends State<SegmentedCodeEditor> {
 
   void _onControllerChanged() {
     if (_hasFocus) _startBlink();
-    _hideContextMenu();
+    // 长按拖选扩选期间不隐藏菜单（旧实现每 move 触发 controller 通知
+    // 把刚弹出的菜单立刻收掉，用户看到“一闪而过/不弹出”）。
+    if (!_longPressSelecting) _hideContextMenu();
     _scheduleImeProxyUpdate();
     _scheduleRevealCaret();
   }
@@ -1774,6 +2179,7 @@ class _SegmentedCodeEditorState extends State<SegmentedCodeEditor> {
     // 是单击且未滚动/未长按选择后再聚焦。鼠标/触控板保持按下即聚焦。
     if (!isTouch) widget.focusNode.requestFocus();
     _stopAutoScroll();
+    _stopFling();
     _cancelLongPress();
     _touchScrolling = false;
     _longPressSelecting = false;
@@ -1917,8 +2323,9 @@ class _SegmentedCodeEditorState extends State<SegmentedCodeEditor> {
   void _onPointerUp(PointerUpEvent event) {
     _cancelLongPress();
     _stopAutoScroll();
+    final wasLongPress = _longPressSelecting;
     final pendingTap = _pendingTouchTapOffset;
-    if (pendingTap != null && !_touchScrolling && !_longPressSelecting) {
+    if (pendingTap != null && !_touchScrolling && !wasLongPress) {
       widget.controller.selection =
           TextSelection.collapsed(offset: pendingTap);
       widget.focusNode.requestFocus();
@@ -1930,6 +2337,13 @@ class _SegmentedCodeEditorState extends State<SegmentedCodeEditor> {
     _lastDragPosition = null;
     _touchScrolling = false;
     _longPressSelecting = false;
+    if (wasLongPress && mounted) {
+      final ro = _renderObject;
+      final sel = widget.controller.selection;
+      if (ro != null && sel.isValid && !sel.isCollapsed) {
+        _showSelectionContextMenu(ro);
+      }
+    }
   }
 
   void _onPointerCancel(PointerCancelEvent event) {
@@ -1945,10 +2359,10 @@ class _SegmentedCodeEditorState extends State<SegmentedCodeEditor> {
 
   void _onTouchVerticalDragStart(DragStartDetails details) {
     if (_longPressSelecting) return;
-    _cancelLongPress();
-    // 注意：无 onTap 竞争时 Flutter 的拖拽识别器在纯点按抬手也可能
-    // 回调 onStart；这里不立刻判定为滚动，等真正有位移的 update 再切换，
-    // 否则延迟到 pointer up 的单击聚焦永远看不到 pendingTap。
+    _stopFling();
+    // 注意：无 onTap 竞争时 Flutter 的拖拽识别器在纯点按/静止长按也会
+    // 立刻回调 onStart；这里不得取消长按计时器（否则没有父滚动竞争时
+    // 长按选词永远不触发），等真正有位移的 pointer move/update 再取消。
   }
 
   void _onTouchVerticalDragUpdate(DragUpdateDetails details) {
@@ -1973,6 +2387,19 @@ class _SegmentedCodeEditorState extends State<SegmentedCodeEditor> {
 
   void _onTouchVerticalDragEnd(DragEndDetails details) {
     _touchScrolling = false;
+    if (_longPressSelecting) return;
+    // A-08：滑动松手带惯性（ClampingScrollSimulation），不再一松手急停。
+    final velocity = details.velocity.pixelsPerSecond.dy;
+    if (velocity.abs() < 50) return;
+    final ctrl = widget.scrollController;
+    if (!ctrl.hasClients) return;
+    final pos = ctrl.position;
+    if (pos.maxScrollExtent - pos.minScrollExtent < 1) return;
+    _flingController.stop();
+    _flingController.value = pos.pixels;
+    _flingController.animateWith(
+      ClampingScrollSimulation(position: pos.pixels, velocity: -velocity),
+    );
   }
 
   void _updateAutoScroll(Offset localPosition) {
@@ -2235,8 +2662,8 @@ class _SegmentedCodeEditorState extends State<SegmentedCodeEditor> {
                             controller: widget.controller,
                             focusNode: widget.focusNode,
                             autofocus: widget.autofocus,
-                            style: widget.style.copyWith(color: Colors.transparent),
-                            strutStyle: effectiveStrut,
+                            style: _kHiddenProxyStyle,
+                            strutStyle: _kHiddenProxyStrut,
                             textDirection: textDirection,
                             locale: locale,
                             textScaler: textScaler,

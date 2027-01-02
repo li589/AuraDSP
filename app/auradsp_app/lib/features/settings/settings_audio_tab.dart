@@ -546,14 +546,30 @@ class _AndroidModeCardState extends State<_AndroidModeCard>
     with WidgetsBindingObserver {
   late String _family;
   late String _lastAudioMode;
+  late String _lastSnapshot;
 
   AppModel get model => widget.model;
+
+  /// A-03：卡片只关心与 Android 模式/探测/会话列表/应用图标/勾选相关的
+  /// 状态；其它参数或 viz 通知不重建（设置页整卡较重）。此前只跟踪
+  /// audioMode，刷新按钮更新探测与会话后卡片不重建，界面停在旧文案。
+  String _snapshot() => [
+        model.audioMode,
+        identityHashCode(model.androidModeProbe),
+        identityHashCode(model.shizukuSessions),
+        identityHashCode(model.rootSessions),
+        identityHashCode(model.appIcons),
+        model.appListPermissionAvailable,
+        model.appListPermissionGranted,
+        model.config.androidCaptureUids.join(','),
+      ].join('|');
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _lastAudioMode = model.audioMode;
+    _lastSnapshot = _snapshot();
     _family = AndroidProcessingMode.fromId(_lastAudioMode)?.family ??
         AndroidProcessingMode.familyRootless;
     model.addListener(_onModelChanged);
@@ -576,6 +592,7 @@ class _AndroidModeCardState extends State<_AndroidModeCard>
       oldWidget.model.removeListener(_onModelChanged);
       widget.model.addListener(_onModelChanged);
     }
+    _lastSnapshot = _snapshot();
     _syncFamilyFromModel(notify: false);
   }
 
@@ -586,7 +603,13 @@ class _AndroidModeCardState extends State<_AndroidModeCard>
     super.dispose();
   }
 
-  void _onModelChanged() => _syncFamilyFromModel(notify: true);
+  void _onModelChanged() {
+    final snap = _snapshot();
+    if (snap == _lastSnapshot) return;
+    _lastSnapshot = snap;
+    if (!mounted) return;
+    setState(() => _syncFamilyFromModel(notify: false));
+  }
 
   void _syncFamilyFromModel({required bool notify}) {
     if (model.audioMode == _lastAudioMode) return;
@@ -945,15 +968,26 @@ Widget _shizukuStatusBlock(BuildContext context, AppModel model) {
   final caption = captionOf(p, color: p.textDim).copyWith(fontSize: 11);
   final rows = <Widget>[];
 
+  final refreshChip = AuraChip(
+    l.androidShizukuRefresh,
+    icon: Icons.refresh,
+    onTap: () => model.refreshShizukuStatus(),
+  );
   if (!probe.shizukuInstalled) {
     rows.add(Text(l.androidShizukuNotInstalled, style: caption));
+    rows.add(const SizedBox(height: AuraSpace.xs));
+    rows.add(Align(
+      alignment: Alignment.centerLeft,
+      child: refreshChip,
+    ));
   } else if (!probe.shizukuRunning) {
     rows.add(Text(l.androidShizukuNotRunning, style: caption));
     rows.add(const SizedBox(height: AuraSpace.xs));
-    rows.add(
-      Align(
-        alignment: Alignment.centerLeft,
-        child: AuraChip(
+    rows.add(Wrap(
+      spacing: AuraSpace.xs,
+      runSpacing: AuraSpace.xs,
+      children: [
+        AuraChip(
           l.androidShizukuOpen,
           icon: Icons.open_in_new,
           onTap: () async {
@@ -963,39 +997,35 @@ Widget _shizukuStatusBlock(BuildContext context, AppModel model) {
             await model.refreshAndroidModeProbe();
           },
         ),
-      ),
-    );
+        refreshChip,
+      ],
+    ));
   } else if (!probe.shizukuGranted) {
     rows.add(Text(l.androidShizukuNotGranted, style: caption));
     rows.add(const SizedBox(height: AuraSpace.xs));
-    rows.add(
-      Align(
-        alignment: Alignment.centerLeft,
-        child: AuraChip(
+    rows.add(Wrap(
+      spacing: AuraSpace.xs,
+      runSpacing: AuraSpace.xs,
+      children: [
+        AuraChip(
           l.androidShizukuRequest,
           icon: Icons.verified_user_outlined,
           onTap: () => model.requestShizukuPermission(),
         ),
-      ),
-    );
+        refreshChip,
+      ],
+    ));
   } else {
     rows.add(Text(l.androidShizukuReady, style: caption));
     rows.add(const SizedBox(height: AuraSpace.xs));
-    rows.add(
-      Align(
-        alignment: Alignment.centerLeft,
-        child: AuraChip(
-          l.androidShizukuRefresh,
-          icon: Icons.refresh,
-          onTap: () => model.refreshShizukuSessions(),
-        ),
-      ),
-    );
+    final chips = <Widget>[refreshChip];
     final permChip = _appListPermissionChip(context, model, l);
-    if (permChip != null) {
-      rows.add(const SizedBox(height: AuraSpace.xs));
-      rows.add(permChip);
-    }
+    if (permChip != null) chips.add(permChip);
+    rows.add(Wrap(
+      spacing: AuraSpace.xs,
+      runSpacing: AuraSpace.xs,
+      children: chips,
+    ));
     final sessions = model.shizukuSessions;
     if (sessions.isEmpty) {
       rows.add(const SizedBox(height: AuraSpace.xs));
@@ -1005,56 +1035,64 @@ Widget _shizukuStatusBlock(BuildContext context, AppModel model) {
       rows.add(Text(l.androidSessionsTitle,
           style: labelOf(p, size: 12, color: p.textDim)));
       final selected = model.config.androidCaptureUids;
-      for (final s in sessions) {
-        rows.add(
-          InkWell(
-            onTap: s.captureAllowed
-                ? () => model.toggleShizukuUid(s.uid)
-                : null,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              child: Row(
-                children: [
-                  Checkbox(
-                    value: selected.contains(s.uid),
-                    onChanged: s.captureAllowed
-                        ? (_) => model.toggleShizukuUid(s.uid)
-                        : null,
-                    visualDensity: VisualDensity.compact,
-                  ),
-                  _sessionAppIcon(model, s.packageName),
-                  Expanded(
-                    // UX-SET-30：末段名作标题、完整包名作副行，便于认应用。
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          s.packageName.split('.').last,
-                          style: caption.copyWith(
-                            fontSize: 12.5,
-                            color: s.captureAllowed ? p.text : p.textDim,
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        Text(
-                          s.captureAllowed
-                              ? s.packageName
-                              : '${s.packageName}（${l.androidSessionBlocked}）',
-                      style: caption.copyWith(
-                        fontSize: 12,
-                        color: s.captureAllowed ? p.text : p.textDim,
+      rows.add(ConstrainedBox(
+        constraints: const BoxConstraints(maxHeight: 280),
+        child: ListView(
+          key: const ValueKey('shizuku-session-list'),
+          shrinkWrap: true,
+          primary: false,
+          padding: EdgeInsets.zero,
+          children: [
+            for (final s in sessions)
+              InkWell(
+                onTap: s.captureAllowed
+                    ? () => model.toggleShizukuUid(s.uid)
+                    : null,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Row(
+                    children: [
+                      Checkbox(
+                        value: selected.contains(s.uid),
+                        onChanged: s.captureAllowed
+                            ? (_) => model.toggleShizukuUid(s.uid)
+                            : null,
+                        visualDensity: VisualDensity.compact,
                       ),
-                          overflow: TextOverflow.ellipsis,
+                      _sessionAppIcon(model, s.packageName),
+                      Expanded(
+                        // UX-SET-30：末段名作标题、完整包名作副行，便于认应用。
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              s.packageName.split('.').last,
+                              style: caption.copyWith(
+                                fontSize: 12.5,
+                                color: s.captureAllowed ? p.text : p.textDim,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            Text(
+                              s.captureAllowed
+                                  ? s.packageName
+                                  : '${s.packageName}（${l.androidSessionBlocked}）',
+                              style: caption.copyWith(
+                                fontSize: 12,
+                                color: s.captureAllowed ? p.text : p.textDim,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
-            ),
-          ),
-        );
-      }
+          ],
+        ),
+      ));
       rows.add(Text(l.androidSessionsHint, style: caption));
     }
   }
@@ -1077,21 +1115,20 @@ Widget _rootEnhancedListBlock(BuildContext context, AppModel model) {
     style: caption,
   ));
   rows.add(const SizedBox(height: AuraSpace.xs));
-  rows.add(
-    Align(
-      alignment: Alignment.centerLeft,
-      child: AuraChip(
-        l.androidShizukuRefresh,
-        icon: Icons.refresh,
-        onTap: () => model.refreshRootSessions(),
-      ),
+  final chips = <Widget>[
+    AuraChip(
+      l.androidShizukuRefresh,
+      icon: Icons.refresh,
+      onTap: () => model.refreshRootSessions(),
     ),
-  );
+  ];
   final permChip = _appListPermissionChip(context, model, l);
-  if (permChip != null) {
-    rows.add(const SizedBox(height: AuraSpace.xs));
-    rows.add(permChip);
-  }
+  if (permChip != null) chips.add(permChip);
+  rows.add(Wrap(
+    spacing: AuraSpace.xs,
+    runSpacing: AuraSpace.xs,
+    children: chips,
+  ));
   final sessions = model.rootSessions;
   if (sessions.isEmpty) {
     rows.add(const SizedBox(height: AuraSpace.xs));
@@ -1101,43 +1138,52 @@ Widget _rootEnhancedListBlock(BuildContext context, AppModel model) {
     rows.add(Text(l.androidSessionsTitle,
         style: labelOf(p, size: 12, color: p.textDim)));
     final selected = model.config.androidCaptureUids;
-    for (final s in sessions) {
-      rows.add(
-        InkWell(
-          onTap: () => model.toggleProcessingUid(s.uid),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Row(
-              children: [
-                Checkbox(
-                  value: selected.contains(s.uid),
-                  onChanged: (_) => model.toggleProcessingUid(s.uid),
-                  visualDensity: VisualDensity.compact,
-                ),
-                _sessionAppIcon(model, s.packageName),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        s.packageName.split('.').last,
-                        style: caption.copyWith(fontSize: 12.5, color: p.text),
-                        overflow: TextOverflow.ellipsis,
+    rows.add(ConstrainedBox(
+      constraints: const BoxConstraints(maxHeight: 280),
+      child: ListView(
+        key: const ValueKey('root-session-list'),
+        shrinkWrap: true,
+        primary: false,
+        padding: EdgeInsets.zero,
+        children: [
+          for (final s in sessions)
+            InkWell(
+              onTap: () => model.toggleProcessingUid(s.uid),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
+                  children: [
+                    Checkbox(
+                      value: selected.contains(s.uid),
+                      onChanged: (_) => model.toggleProcessingUid(s.uid),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    _sessionAppIcon(model, s.packageName),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            s.packageName.split('.').last,
+                            style: caption.copyWith(
+                                fontSize: 12.5, color: p.text),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          Text(
+                            s.packageName,
+                            style: caption,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
                       ),
-                      Text(
-                        s.packageName,
-                        style: caption,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
-          ),
-        ),
-      );
-    }
+        ],
+      ),
+    ));
   }
   rows.add(const SizedBox(height: AuraSpace.xs));
   rows.add(Text(l.androidEnhancedAllHint, style: caption));

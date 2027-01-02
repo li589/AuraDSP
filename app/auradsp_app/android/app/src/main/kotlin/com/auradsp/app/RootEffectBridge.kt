@@ -38,6 +38,7 @@ object RootEffectBridge {
 
     /** Named-parameter funnel id（hal Engine.h VendorParamId::kNamedParam）。 */
     private const val NAMED_PARAM_ID = 0x100
+    private const val STAGE_DIR = "/data/misc/audioserver/auradsp"
 
     /** session → 效果句柄（插入序保留；首个即 viz/LiveProg 遥测主句柄）。 */
     private val effects = LinkedHashMap<Int, AudioEffect>()
@@ -244,7 +245,9 @@ object RootEffectBridge {
         // 缓存最近一次 SET（含尚无句柄时的待命期写入）：守望线程新 attach
         // 的会话实例据此回放，不依赖 Dart 侧再次全量推送。
         lastSetParams.put(name, (value ?: ByteArray(0)).copyOf())
-        if (effects.isEmpty()) return false
+        // 无活句柄时参数已进回放缓存（增强模式待命/新会话 attach 后
+        // 会自动回放），按「已接收」返回，HRIR 等一次性资源不误报失败。
+        if (effects.isEmpty()) return true
         val area = buildParamArea(name)
         var ok = false
         for ((sid, e) in effects) {
@@ -378,8 +381,8 @@ object RootEffectBridge {
         return map
     }
 
-    /** su 执行并取 stdout（4s 墙钟超时；读线程防 waitFor 被管道卡死）。 */
-    private fun rootExec(cmd: String): String? {
+    /** su 执行并取 stdout（默认 4s 墙钟超时；读线程防 waitFor 被管道卡死）。 */
+    private fun rootExec(cmd: String, timeoutMs: Long = 4000): String? {
         var process: Process? = null
         val t0 = android.os.SystemClock.elapsedRealtime()
         return try {
@@ -393,7 +396,7 @@ object RootEffectBridge {
                 isDaemon = true
                 start()
             }
-            if (!process.waitFor(4, TimeUnit.SECONDS)) {
+            if (!process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)) {
                 process.destroyForcibly()
                 reader.join(200)
                 Log.w(
@@ -422,6 +425,93 @@ object RootEffectBridge {
             runCatching { process?.destroy() }
         }
     }
+
+    /**
+     * A-04/A-05：Root 模式文件型效果（卷积 IR / DDC）中转。
+     *
+     * HAL 引擎运行在 audioserver 进程（u:r:audioserver:s0），读不到 App
+     * 私有目录 /data/user/0/...。这里把文件经 root 复制到
+     * /data/misc/audioserver/auradsp/（audioserver 自己的数据目录，SELinux
+     * 允许其读取），返回 HAL 可打开的路径。内容 SHA-256 命名，同一文件
+     * 重复加载复用；空路径/失败返回 null。
+     */
+    fun stageFile(path: String): String? {
+        val src = path.trim()
+        if (src.isEmpty()) return ""
+        if (src.startsWith(STAGE_DIR + "/")) return src
+        val ext = try {
+            val name = src.substringAfterLast('/').substringAfterLast('\\')
+            val dot = name.lastIndexOf('.')
+            if (dot > 0 && name.length - dot <= 9) {
+                name.substring(dot).filter { it.isLetterOrDigit() || it == '.' }
+            } else ""
+        } catch (_: Throwable) {
+            ""
+        }
+        val hash = try {
+            val md = java.security.MessageDigest.getInstance("SHA-256")
+            val f = java.io.File(src)
+            if (f.isFile && f.canRead()) {
+                f.inputStream().use { input ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        md.update(buf, 0, n)
+                    }
+                }
+            } else {
+                md.update(src.toByteArray(Charsets.UTF_8))
+            }
+            md.digest().joinToString("") {
+                (it.toInt() and 0xFF).toString(16).padStart(2, '0')
+            }.substring(0, 24)
+        } catch (_: Throwable) {
+            Integer.toHexString(src.hashCode())
+        }
+        val dest = "$STAGE_DIR/auradsp-$hash$ext"
+        val qSrc = shellQuote(src)
+        val qDest = shellQuote(dest)
+        val qTmp = shellQuote("$dest.tmp")
+        val qDir = shellQuote(STAGE_DIR)
+        val script = buildString {
+            append("mkdir -p ").append(qDir)
+            append(" && chown audioserver:audioserver ").append(qDir)
+            append(" && chmod 0700 ").append(qDir)
+            append(" && cp -f ").append(qSrc).append(" ").append(qTmp)
+            append(" && chown audioserver:audioserver ").append(qTmp)
+            append(" && chmod 0644 ").append(qTmp)
+            append(" && (chcon u:object_r:audioserver_data_file:s0 ").append(qTmp)
+                .append(" 2>/dev/null || restorecon ").append(qTmp)
+                .append(" 2>/dev/null || true)")
+            append(" && mv -f ").append(qTmp).append(" ").append(qDest)
+            append(" && find ").append(qDir)
+                .append(" -type f -name 'auradsp-*' -mmin +10080 -delete 2>/dev/null || true")
+            append("; echo STAGED")
+        }
+        val out = rootExec(script, 15000)
+        if (out != null && out.contains("STAGED")) {
+            Log.i(TAG, "root stage: $src -> $dest")
+            return dest
+        }
+        // App 本身以 root 运行时（部分 KSU 设备）su 不可用也可直接落盘。
+        if (android.os.Process.myUid() == 0) {
+            try {
+                val dir = java.io.File(STAGE_DIR)
+                dir.mkdirs()
+                java.io.File(src).copyTo(java.io.File(dest), overwrite = true)
+                java.io.File(dest).setReadable(true, false)
+                Log.i(TAG, "root stage direct: $src -> $dest")
+                return dest
+            } catch (t: Throwable) {
+                Log.w(TAG, "root stage direct failed: ${t.message}")
+            }
+        }
+        Log.w(TAG, "root stage failed: $src")
+        return null
+    }
+
+    private fun shellQuote(s: String): String = "'" + s.replace("'", "'\\''") + "'"
 
     @Synchronized
     fun status(): Map<String, Any?> {

@@ -11,6 +11,7 @@
 // 实现，不做半吊子开关）。
 import 'dart:convert';
 import 'dart:ffi';
+import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
@@ -40,6 +41,14 @@ abstract interface class AudioBridgeCommon {
   int setParam(String id, {required bool isFloat, required double value});
 
   int setParamStr(String id, String text);
+
+  /// 用户 HRIR profile 下发到桥内引擎句柄（W-07）。返回已应用引擎数
+  /// （>=0；0=桥已保存待建句柄），<0=参数非法/失败/旧桥缺符号。
+  int hrtfLoad(Float32List dirs, Float32List left, Float32List right,
+      int count, int taps, int rate);
+
+  /// 清除桥内 HRIR profile。0=成功，<0=失败/旧桥缺符号。
+  int hrtfClear();
 
   int setBypass(bool on);
 
@@ -88,6 +97,12 @@ typedef _BypassC = Int32 Function(Int32);
 typedef _BypassDart = int Function(int);
 typedef _SetParamStrC = Int32 Function(Pointer<Utf8>, Pointer<Utf8>, Int32);
 typedef _SetParamStrDart = int Function(Pointer<Utf8>, Pointer<Utf8>, int);
+typedef _HrtfLoadC = Int32 Function(
+    Pointer<Float>, Pointer<Float>, Pointer<Float>, Int32, Int32, Int32);
+typedef _HrtfLoadDart = int Function(
+    Pointer<Float>, Pointer<Float>, Pointer<Float>, int, int, int);
+typedef _HrtfClearC = Int32 Function();
+typedef _HrtfClearDart = int Function();
 typedef _GetParamC = Int32 Function(Pointer<Utf8>, Int32, Pointer<Void>);
 typedef _GetParamDart = int Function(Pointer<Utf8>, int, Pointer<Void>);
 typedef _GetParamStrC = Int32 Function(Pointer<Utf8>, Pointer<Utf8>, Int32);
@@ -374,6 +389,74 @@ class AudioBridgeCore {
   int testStop() => _testStop();
 
   int setBypass(bool on) => _bypass(on ? 1 : 0);
+
+  /// `ab_hrtf_load` / `ab_hrtf_clear` 是 W-07 可选导出：旧桥缺失时永久
+  /// 降级返回 -3（不抛异常），首次访问探测一次并缓存。
+  _HrtfLoadDart? _hrtfLoadFnCache;
+  bool _hrtfLoadProbed = false;
+  _HrtfLoadDart? get _hrtfLoadFn {
+    if (!_hrtfLoadProbed) {
+      _hrtfLoadProbed = true;
+      try {
+        _hrtfLoadFnCache = dylib.lookupFunction<_HrtfLoadC, _HrtfLoadDart>(
+            'ab_hrtf_load');
+      } catch (e, st) {
+        swallow(e, st);
+        _hrtfLoadFnCache = null;
+      }
+    }
+    return _hrtfLoadFnCache;
+  }
+
+  _HrtfClearDart? _hrtfClearFnCache;
+  bool _hrtfClearProbed = false;
+  _HrtfClearDart? get _hrtfClearFn {
+    if (!_hrtfClearProbed) {
+      _hrtfClearProbed = true;
+      try {
+        _hrtfClearFnCache = dylib.lookupFunction<_HrtfClearC, _HrtfClearDart>(
+            'ab_hrtf_clear');
+      } catch (e, st) {
+        swallow(e, st);
+        _hrtfClearFnCache = null;
+      }
+    }
+    return _hrtfClearFnCache;
+  }
+
+  int hrtfLoad(Float32List dirs, Float32List left, Float32List right,
+      int count, int taps, int rate) {
+    final fn = _hrtfLoadFn;
+    if (fn == null) return -3;
+    if (dirs.isEmpty || left.isEmpty || right.isEmpty) return -2;
+    final dp = malloc<Float>(dirs.length);
+    final lp = malloc<Float>(left.length);
+    final rp = malloc<Float>(right.length);
+    try {
+      dp.asTypedList(dirs.length).setAll(0, dirs);
+      lp.asTypedList(left.length).setAll(0, left);
+      rp.asTypedList(right.length).setAll(0, right);
+      return fn(dp, lp, rp, count, taps, rate);
+    } catch (e, st) {
+      swallowThrottled(e, st, logTag);
+      return -3;
+    } finally {
+      malloc.free(dp);
+      malloc.free(lp);
+      malloc.free(rp);
+    }
+  }
+
+  int hrtfClear() {
+    final fn = _hrtfClearFn;
+    if (fn == null) return -3;
+    try {
+      return fn();
+    } catch (e, st) {
+      swallowThrottled(e, st, logTag);
+      return -3;
+    }
+  }
 
   /// 字符串参数（liveprog.code / arbmag.string）：返回成功 handle 数/0 语义
   /// 由各桥定义，<0=失败。

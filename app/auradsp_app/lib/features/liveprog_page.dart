@@ -61,6 +61,28 @@ export 'liveprog/liveprog_library.dart';
 /// 代码区止于槽位左侧，滚动条贴编辑区右缘而不覆盖代码。
 const double _kEditorScrollbarGutter = 12.0;
 
+/// 大脚本阈值：超过此长度时导入/编辑的 lint 延迟合并、滑块拖动期间
+/// 暂缓把模型代码同步进编辑器，避免每 tick 触发整稿重排。
+const int _kLargeEditorChars = 128 * 1024;
+
+/// 大脚本导入超时（owner 反馈：10 秒未加载完成按失败处理，保留原内容）。
+const Duration _kImportTimeout = Duration(seconds: 10);
+
+/// 导入 EEL 脚本的异步读取入口（可测试注入 reader 验证超时/失败）。
+Future<ResourceRead> readEelImportFile(
+  String path, {
+  Duration timeout = _kImportTimeout,
+  Future<ResourceRead> Function(String path, {int maxBytes})? reader,
+}) {
+  final read = reader != null
+      ? reader(path, maxBytes: LiveprogLibrary.maxScriptBytes)
+      : ResourceGate.readTextAsync(
+          path,
+          maxBytes: LiveprogLibrary.maxScriptBytes,
+        );
+  return read.timeout(timeout);
+}
+
 /// UX-X-05 整合：全局鼠标拖拽滚动与编辑器拖选同轴竞争，编辑区局部
 /// 去掉 mouse dragDevice，保留拖选；滚轮滚动不受影响。
 ///
@@ -240,6 +262,10 @@ class _LiveprogPageState extends State<LiveprogPage> {
   bool _showOutline = false;
   bool _showConsole = false;
   bool _expandedEditor = false;
+
+  /// 脚本滑块拖动中（大脚本拖动期间不把 lpCode 每次 tick 写回编辑器）。
+  bool _sliderDragging = false;
+  Timer? _lintDebounce;
 
   // 编辑器缩放控制与行号同步
   static const double _kDefaultFontSize = 12.5;
@@ -443,6 +469,7 @@ class _LiveprogPageState extends State<LiveprogPage> {
     _code.removeListener(_onEditorTick);
     _zoomBurstWindow?.cancel();
     _zoomApply?.cancel();
+    _lintDebounce?.cancel();
     _gutterEpoch.dispose();
     _code.dispose();
     _editorScrollCtrl.dispose();
@@ -492,24 +519,51 @@ class _LiveprogPageState extends State<LiveprogPage> {
         modelCode.isNotEmpty &&
         modelCode != _lastCompiledCode &&
         !dirty) {
-      final oldSel = _code.selection;
-      _code.value = TextEditingValue(
-        text: modelCode,
-        selection: oldSel.isValid && oldSel.end <= modelCode.length
-            ? oldSel
-            : TextSelection.collapsed(offset: modelCode.length),
-      );
-      _pristineCode = modelCode;
-      _activeSliders = EelSliderParser.parse(modelCode);
-      if (tr.pending) {
-        _pendingCompileCode = modelCode;
+      if (_sliderDragging && _code.text.length > _kLargeEditorChars) {
+        // 大脚本拖动滑块：每 tick 同步文本都会整稿重排，先记账、松手
+        // 后一次同步（引擎参数仍每 tick 实时下发，听感不延迟）。
       } else {
-        _lastCompiledCode = modelCode;
+        _applyModelCodeToEditor(modelCode, tr);
+        needBuild = true;
       }
-      needBuild = true;
     }
     _updateErrorLines();
     if (needBuild) setState(() {});
+  }
+
+  void _applyModelCodeToEditor(String modelCode, LiveprogCompileTracker tr) {
+    final oldSel = _code.selection;
+    _code.value = TextEditingValue(
+      text: modelCode,
+      selection: oldSel.isValid && oldSel.end <= modelCode.length
+          ? oldSel
+          : TextSelection.collapsed(offset: modelCode.length),
+    );
+    _pristineCode = modelCode;
+    _activeSliders = EelSliderParser.parse(modelCode);
+    if (tr.pending) {
+      _pendingCompileCode = modelCode;
+    } else {
+      _lastCompiledCode = modelCode;
+    }
+  }
+
+  void _onSliderDragChanged(bool dragging) {
+    if (_sliderDragging == dragging) return;
+    _sliderDragging = dragging;
+    if (dragging || !mounted) return;
+    final modelCode = _tCode;
+    if (modelCode == null || modelCode.isEmpty) return;
+    // setLiveprogSliderVal 先 notify 再重写 lpCode，拖动期间模型通知可能
+    // 早于新代码落地；松手时直接以当前 lpCode 为准补一次同步。仅当编辑器
+    // 仍停留在上次已编译文本（未被用户改动）时才覆盖。
+    if (modelCode != _lastCompiledCode &&
+        modelCode != _code.text &&
+        _code.text == _lastCompiledCode) {
+      _applyModelCodeToEditor(modelCode, _tCompile);
+      _updateErrorLines();
+      setState(() {});
+    }
   }
 
   /// 由文本与选区换算 1-based 行/列（内嵌状态栏与全屏状态栏共用）。
@@ -542,7 +596,7 @@ class _LiveprogPageState extends State<LiveprogPage> {
   void _onCodeChanged(String text) {
     _tSetDraft(text);
     widget.model.scheduleAutoSave();
-    _runLint();
+    _runLint(deferLarge: true);
     setState(() {
       _activeSliders = EelSliderParser.parse(text);
       _isCodeDirty = text != _lastCompiledCode;
@@ -553,10 +607,21 @@ class _LiveprogPageState extends State<LiveprogPage> {
   String? _lintedText;
   Locale? _lintedLocale;
 
-  void _runLint() {
+  void _runLint({bool deferLarge = false}) {
     final text = _code.text;
     final locale = Localizations.localeOf(context);
     if (_lintedText == text && _lintedLocale == locale) return;
+    if (deferLarge && text.length > _kLargeEditorChars) {
+      _lintDebounce?.cancel();
+      _lintDebounce = Timer(const Duration(milliseconds: 160), () {
+        _lintDebounce = null;
+        if (!mounted) return;
+        _runLint();
+      });
+      return;
+    }
+    _lintDebounce?.cancel();
+    _lintDebounce = null;
     final issues = EelLinter.lint(l10nOf(context), text);
     _lintedText = text;
     _lintedLocale = locale;
@@ -1026,28 +1091,34 @@ dbg = 0;
     if (!await _confirmDiscardUnsavedIfNeeded()) return;
     if (!mounted) return;
     final l = l10nOf(context);
+    String? loadedText;
     final path = await AuraPathPickerDialog.show(
       context,
       title: l.lpFileImportEel,
       mode: ResourcePickMode.file,
       allowedExtensions: const ['eel', 'txt'],
       memorySlot: PathMemory.slotLiveprogImportEel,
-    );
-    if (path != null && path.trim().isNotEmpty) {
-      final read = ResourceGate.readText(
-        path.trim(),
-        maxBytes: LiveprogLibrary.maxScriptBytes,
-      );
-      if (read.ok) {
-        if (mounted) {
-          _code.text = read.text!;
-          _pristineCode = read.text!;
-          _onCodeChanged(read.text!);
+      onConfirm: (rawPath) async {
+        final path = rawPath.trim();
+        try {
+          final read = await readEelImportFile(path);
+          if (!mounted) return l.lpFileImportFailed;
+          if (!read.ok) return l.lpFileImportFailed;
+          loadedText = read.text;
+          return null;
+        } on TimeoutException {
+          return l.lpFileImportTimeout;
+        } catch (e, st) {
+          swallow(e, st);
+          return l.lpFileImportFailed;
         }
-      } else {
-        // 用户主动导入失败必须有反馈（旧实现只写日志，用户会误以为成功）
-        widget.model.postNotice(l.lpFileImportFailed, level: NoticeLevel.error);
-      }
+      },
+    );
+    if (!mounted) return;
+    if (path != null && loadedText != null) {
+      _code.text = loadedText!;
+      _pristineCode = loadedText!;
+      _onCodeChanged(loadedText!);
     }
   }
 
@@ -2154,6 +2225,7 @@ dbg = 0;
           model: m,
           activeSliders: _activeSliders,
           mcTarget: _mc,
+          onSliderDragChanged: _onSliderDragChanged,
         ),
       ],
     ),

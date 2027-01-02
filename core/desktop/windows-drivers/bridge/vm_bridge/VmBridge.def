@@ -39,6 +39,8 @@ EXPORTS
     ab_status             PRIVATE
     ab_set_param          PRIVATE
     ab_set_param_str      PRIVATE
+    ab_hrtf_load      PRIVATE
+    ab_hrtf_clear      PRIVATE
     ab_get_param          PRIVATE
     ab_get_param_str      PRIVATE
     ab_viz_read           PRIVATE

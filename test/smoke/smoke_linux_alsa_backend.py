@@ -7,7 +7,7 @@
      resolveAlsaDevice 纯函数在 alsa_ffi.dart（out/in 共用单源）。
   2. libasound 活体契约（ctypes 直绑，与 Dart 实现同口径）：
      对 "null" PCM 设备完成 open→hw_params 协商（48k/float32/
-     period 256/buffer 1024）→writei 若干块→delay/avail 读数
+     period 256/buffer 2048＝8 periods，L-04 起）→writei 若干块→delay/avail 读数
      →drop+prepare 后续写→close；再打开采集侧 readi 一轮；
      不存在设备 hw:Loopback 应以负码干净失败。
      libasound 缺失时活体半自 SKIP（开发机无 ALSA 不等于产品
@@ -84,6 +84,10 @@ def source_invariants():
           and "audioOutErrRounds = 0; // 成功轮清零" in iso
           and "wasapiLost" in iso,
           "[DRV-02] 泵端点死亡通用计数（异常累计/成功清零/wasapiLost）")
+    check("bufferPeriods: 8" in out and "bufferPeriods: 8" in inp,
+          "L-04：ALSA 输出/采集均按 8 periods（2048 帧）协商缓冲")
+    check("PlatformProfile.isLinux ? 0 : 5" in iso,
+          "L-04：Linux 本地输出泵不再额外 sleep 5ms 吃掉缓冲余量")
 
 
 SND_PCM_STREAM_PLAYBACK = 0
@@ -92,7 +96,7 @@ SND_PCM_ACCESS_RW_INTERLEAVED = 3
 SND_PCM_FORMAT_FLOAT_LE = 14
 
 
-def _negotiate(lib, pcm, period_want):
+def _negotiate(lib, pcm, period_want, buffer_periods=8):
     size = lib.snd_pcm_hw_params_sizeof()
     params = ctypes.create_string_buffer(size)
     lib.snd_pcm_hw_params_any(pcm, params)
@@ -108,7 +112,7 @@ def _negotiate(lib, pcm, period_want):
     lib.snd_pcm_hw_params_set_period_size_near(pcm, params,
                                                ctypes.byref(period),
                                                ctypes.byref(direction))
-    buffer = ctypes.c_uint64(period_want * 4)
+    buffer = ctypes.c_uint64(period_want * buffer_periods)
     lib.snd_pcm_hw_params_set_buffer_size_near(pcm, params,
                                                ctypes.byref(buffer),
                                                ctypes.byref(direction))
@@ -191,8 +195,8 @@ def live_contract():
         neg = _negotiate(lib, pcm, 256)
         check(neg is not None, "hw_params 协商成功")
         if neg:
-            check(neg[0] == 256 and neg[1] == 1024,
-                  f"协商命中 period=256 buffer=1024（实际 {neg}）")
+            check(neg[0] == 256 and neg[1] == 2048,
+                  f"协商命中 period=256 buffer=2048（实际 {neg}）")
         lib.snd_pcm_prepare(pcm)
         block = (ctypes.c_float * (256 * 2))(*([0.25] * (256 * 2)))
         total = 0
@@ -203,7 +207,7 @@ def live_contract():
         check(total == 2048, f"writei 累计 {total} 帧（期望 2048）")
         dly = ctypes.c_int64(-1)
         lib.snd_pcm_delay(pcm, ctypes.byref(dly))
-        check(0 <= dly.value <= 1024, f"delay 读数 {dly.value} 在界内")
+        check(0 <= dly.value <= 2048, f"delay 读数 {dly.value} 在界内")
         lib.snd_pcm_drop(pcm)
         lib.snd_pcm_prepare(pcm)
         w = lib.snd_pcm_writei(pcm, block, 256)

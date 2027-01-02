@@ -498,6 +498,10 @@ class MilkdropPreset {
     for (final marker in const [
       '/resources/milkdrop/',
       '/milkdrop_builtins/',
+      // Android 首启资源包解到 <filesDir>/auradsp_resources/milkdrop：
+      // 不含 `/resources/` 前缀，缺此标记时内置预设 matchesReference
+      // 恒 false（当前分类/预设不标注、步进按钮永远跳回第一个）。
+      '/auradsp_resources/milkdrop/',
     ]) {
       final idx = norm.lastIndexOf(marker);
       if (idx >= 0) {

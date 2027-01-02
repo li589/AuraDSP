@@ -19,6 +19,7 @@ import 'package:material_ui/material_ui.dart' show Color, Locale;
 import 'package:flutter/scheduler.dart';
 
 import '../engine/audio_isolate.dart';
+import '../engine/isolate/hrtf_payload.dart';
 import '../engine/local_channel_policy.dart';
 import '../engine/viz/viz_hub.dart';
 import '../platform/port/system_monitor.dart';

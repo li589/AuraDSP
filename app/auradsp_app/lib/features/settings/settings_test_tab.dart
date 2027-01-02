@@ -490,26 +490,64 @@ class _FileSourcePanelState extends State<_FileSourcePanel> {
   }
 }
 
-/// 调试卡（占位段）：仅「调试模式」开关——运行时启停既有
-/// 结构化调试流（DebugTrace）；开态时根部 HUD 随之挂载。
-class _DebugPanel extends StatelessWidget {
+/// 调试卡：「调试模式」开关（运行时启停既有 DebugTrace，开态时根部 HUD
+/// 随之挂载）与 A-07 无效参数预设生成器（重放失败降级真机测试用）。
+class _DebugPanel extends StatefulWidget {
   final AppModel model;
   const _DebugPanel({required this.model});
+
+  @override
+  State<_DebugPanel> createState() => _DebugPanelState();
+}
+
+class _DebugPanelState extends State<_DebugPanel> {
+  String? _feedback;
+  bool _failed = false;
+
+  void _generateA07Preset() {
+    final l = l10nOf(context);
+    final name = widget.model.generateInvalidParamTestPreset();
+    setState(() {
+      _failed = name == null;
+      _feedback = name == null ? l.testDebugA07Failed : l.testDebugA07Generated;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     final l = l10nOf(context);
     final p = paletteOf(context);
+    final model = widget.model;
     return ListenableBuilder(
       listenable: model,
-      builder: (_, _) => Row(
+      builder: (_, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(l.testDebugMode, style: captionOf(p, color: p.text)),
-          const Spacer(),
-          AuraSwitch(
-            value: model.config.debugMode,
-            onChanged: (on) => model.setDebugMode(on),
+          Row(
+            children: [
+              Text(l.testDebugMode, style: captionOf(p, color: p.text)),
+              const Spacer(),
+              AuraSwitch(
+                value: model.config.debugMode,
+                onChanged: (on) => model.setDebugMode(on),
+              ),
+            ],
           ),
+          const SizedBox(height: AuraSpace.sm),
+          Text(l.testDebugA07Hint, style: captionOf(p, color: p.textDim)),
+          const SizedBox(height: AuraSpace.sm),
+          OutlinedButton(
+            key: const ValueKey('testDebugA07Generate'),
+            onPressed: _generateA07Preset,
+            child: Text(l.testDebugA07Generate),
+          ),
+          if (_feedback != null) ...[
+            const SizedBox(height: AuraSpace.xs),
+            Text(
+              _feedback!,
+              style: captionOf(p, color: _failed ? p.error : p.textDim),
+            ),
+          ],
         ],
       ),
     );

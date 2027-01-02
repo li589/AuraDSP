@@ -7,6 +7,7 @@
 // P1 收敛：公共导出（start/stop/status/set_param/viz_read/test_*/bypass/参数回读）
 // 全部委托 AudioBridgeCore；本文件只保留 VB 专属面（总线掩码/插件掩码）。
 import 'dart:ffi';
+import 'dart:typed_data';
 import 'dart:io' show Platform;
 
 import '../platform/platform_profile.dart';
@@ -128,6 +129,14 @@ class AuraVmBridge implements AudioBridgeCommon {
 
   @override
   int setParamStr(String id, String text) => core.setParamStr(id, text);
+
+  @override
+  int hrtfLoad(Float32List dirs, Float32List left, Float32List right,
+          int count, int taps, int rate) =>
+      core.hrtfLoad(dirs, left, right, count, taps, rate);
+
+  @override
+  int hrtfClear() => core.hrtfClear();
 
   @override
   int? getIntParam(String id) => core.getIntParam(id);

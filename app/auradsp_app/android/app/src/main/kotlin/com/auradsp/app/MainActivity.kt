@@ -431,6 +431,12 @@ class MainActivity : FlutterActivity() {
                     bytes
                 }
 
+                // A-04/A-05：把 App 私有文件（IR/VDC）中转给 HAL 可读目录。
+                "stageFile" -> submit(rootExecutor, result) {
+                    val path = call.argument<String>("path") ?: ""
+                    RootEffectBridge.stageFile(path)
+                }
+
                 "status" -> submit(rootExecutor, result) {
                     val map = RootEffectBridge.status()
                     map

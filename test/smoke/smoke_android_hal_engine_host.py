@@ -36,6 +36,10 @@ AuradspEngine.cpp 只依赖标准库、引擎 C 头和 <android/log.h>，所以�
      IAudioEngine 的默认实现（＝P2 之前的引擎形态）必须报告"不支持重建"。证明
      两组信号是活的。
      （完整的修复前源码对照已人工做过一次：黑盒 5 场景对 244ae184 全红，含重开挂死）
+  W18 A-07 无效参数预设：内容型参数（arbmag.string 等）设置期 E_PARAM 拒绝单独
+      记账、不进参数影子；reset/换率重放时计入 replayFailed（N/M 与 failed 一致）；
+      同一 id 后续合法写入或空串清除会消掉该记录；空串清除同时删影子旧值，
+      convolver.clear / liveprog*.unload 动作不进影子并删除对应持久参数。
 
 白盒说明：夹具用 `#define private public` 直接在引擎句柄上发布外来几何请求——
 包装层已经把参数面堵死，没有别的入口能造出这个场景。
@@ -663,6 +667,51 @@ int main() {
         check(gained(b[0]) && active_channels(c) == 2,
               "W17 processing sane after concurrent repin");
         c.close();
+    }
+
+    /* W18（A-07）：含无效参数的预设/会话加载 → 设置期被拒的内容参数单独记账，
+     * reset/换率重放计入 replayFailed；后续合法写入或空串清除可恢复。 */
+    {
+        AuradspEngine q;
+        check(q.open(48000, 2, kN), "W18 open(2ch) ok");
+        int32_t eqOn = 1;
+        check(q.setNamedParam("eq.enable", &eqOn, 4), "W18 set valid eq.enable=1");
+        const char badCurve[] = "GraphicEQ: 20 0; 1000 nan; 20000 0";
+        check(!q.setNamedParam("arbmag.string", badCurve, sizeof(badCurve) - 1),
+              "W18 invalid arbmag.string is rejected at set time");
+        check(q.mParamShadow.size() == 1 && q.mParamRejected.size() == 1,
+              "W18 rejected content param stays out of shadow but is tracked");
+        q.reset();
+        check(true, "W18 reset() returns");
+        check(q.replayTotalCount() == 2 && q.replayReplayedCount() == 1 &&
+                  q.replayFailedCount() == 1,
+              "W18 reset reports 1/2 replayed with 1 rejected failure");
+        {
+            int32_t eq = 0;
+            check(q.getNamedParam("eq.enable", &eq, 4) && eq == 1,
+                  "W18 valid shadow still replayed on the fresh handle");
+        }
+        const char goodCurve[] = "GraphicEQ: 20 0.0; 1000 6.0; 20000 0.0";
+        check(q.setNamedParam("arbmag.string", goodCurve, sizeof(goodCurve) - 1),
+              "W18 valid arbmag.string accepted");
+        check(q.mParamRejected.empty() && q.mParamShadow.size() == 2,
+              "W18 successful write clears rejected record and enters shadow");
+        q.reset();
+        check(q.replayTotalCount() == 2 && q.replayReplayedCount() == 2 &&
+                  q.replayFailedCount() == 0,
+              "W18 valid write recovers replayFailed back to 0");
+        check(q.setNamedParam("arbmag.string", nullptr, 0),
+              "W18 empty arbmag.string clears via HAL");
+        check(q.mParamShadow.size() == 1 && q.mParamRejected.empty(),
+              "W18 empty clear removes the shadow entry");
+        q.reset();
+        check(q.replayTotalCount() == 1 && q.replayReplayedCount() == 1 &&
+                  q.replayFailedCount() == 0,
+              "W18 reset after clear stays healthy");
+        check(q.setNamedParam("convolver.clear", &eqOn, 4),
+              "W18 convolver.clear action accepted");
+        check(q.mParamShadow.size() == 1, "W18 clear action never enters shadow");
+        q.close();
     }
 
     /* R5（P2 反向）：P2 之前的引擎形态＝IAudioEngine 的默认实现（没有 reconfigure）。

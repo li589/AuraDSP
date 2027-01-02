@@ -69,6 +69,16 @@ AB_API int ab_set_param(const char* id, int isFloat, const void* v4);
 // 卸载）；负长度与空指针拒绝。三桥同口径（APP1-68）。
 AB_API int ab_set_param_str(const char* id, const char* utf8, int bytes);
 
+// 用户 HRIR profile（AHR1 解码后的 float 数组，与 auradsp_hrtf_load 同
+// 签名；W-07）。可选导出：三桥实现；返回已应用引擎数（>=0；0=桥已保存
+// profile 但当前无活句柄，之后创建/重建引擎会自动重放），<0=参数/失败。
+// 桥模式 DSP 跑在桥自己的引擎句柄里，App 的本地句柄 HRIR 上传不会到达
+// 出声引擎，必须经本接口把 profile 下发给桥。
+AB_API int ab_hrtf_load(const float* dirs, const float* left,
+                        const float* right, int count, int taps,
+                        int sample_rate);
+AB_API int ab_hrtf_clear(void);
+
 // 参数回读（group0）：out4 为 4 字节缓冲；0=ok，<0=失败。
 AB_API int ab_get_param(const char* id, int isFloat, void* out4);
 

@@ -37,6 +37,11 @@ constexpr const char* kIdEqEnable = "eq.enable";
 constexpr const char* kIdReverbPreset = "reverb.preset";
 constexpr const char* kIdSpatialEnable = "spatial.enable";
 constexpr const char* kIdSpatialMix = "spatial.mix";
+/* A-04/A-05：Root 模式 HRIR 二进制载荷（App 序列化，绕过 HAL 读不到
+ * App 私有目录的问题）。格式：3×int32 LE(count,taps,rate) +
+ * float32 LE dirs[count*2] + left[count*taps] + right[count*taps]。
+ * 0 字节 = 清除 profile。上限 32×128，约 33 KB，远低于 binder/参数上限。 */
+constexpr const char* kIdHrtfProfile = "spatial.hrtf.profile";
 
 /* 参数影子总字节上限（T6）：正常会话参数集合不到 10 KB（最大的
  * liveprog.code / eq.curve 也只有数百字节到数 KB）；1 MiB 足够覆盖异常
@@ -57,6 +62,47 @@ bool isPinnedGeometryId(const char* id) {
 bool isGeometryPayloadId(const char* id) {
     return std::strcmp(id, "spatial.output") == 0 ||
            std::strcmp(id, "channels.layout") == 0;
+}
+
+/* A-07：设置期被 E_PARAM 拒绝的内容型参数（曲线/脚本/路由/文件路径）单独
+ * 记账。它们从未生效，绝不进入参数影子；reset/换率重放时计入 replayFailed，
+ * 让「预设里有无效参数」在重放降级状态里可见。几何/控制参数与瞬态资源错误
+ * （E_IO/E_STATE）不算，避免正常会话误报 degraded。 */
+bool isRejectedShadowId(const char* id) {
+    return std::strcmp(id, "arbmag.string") == 0 ||
+           std::strcmp(id, "eq.curve") == 0 ||
+           std::strcmp(id, "liveprog.code") == 0 ||
+           std::strcmp(id, "liveprogmc.code") == 0 ||
+           std::strcmp(id, "graph.order") == 0 ||
+           std::strcmp(id, "convolver.ir.path") == 0 ||
+           std::strcmp(id, "ddc.load") == 0;
+}
+
+/* 清除/卸载是动作参数而非持久状态：成功后不得进影子（否则以后加载的新值
+ * 会在 reset 重放时被旧 clear 动作再清一次），并删除它清除的对象。 */
+bool isClearActionId(const char* id) {
+    return std::strcmp(id, "convolver.clear") == 0 ||
+           std::strcmp(id, "liveprog.unload") == 0 ||
+           std::strcmp(id, "liveprogmc.unload") == 0;
+}
+
+const char* clearActionTarget(const char* id) {
+    if (std::strcmp(id, "convolver.clear") == 0) return "convolver.ir.path";
+    if (std::strcmp(id, "liveprog.unload") == 0) return "liveprog.code";
+    if (std::strcmp(id, "liveprogmc.unload") == 0) return "liveprogmc.code";
+    return nullptr;
+}
+
+/* 空字符串是这些可卸载参数的合法清除请求（引擎 setter 接受 1 字节 NUL）；
+ * HAL 入口把 0 字节转成 "\0" 下发，并从影子里删掉旧值。 */
+bool isClearableStringId(const char* id) {
+    return std::strcmp(id, "convolver.ir.path") == 0 ||
+           std::strcmp(id, "ddc.load") == 0 ||
+           std::strcmp(id, "arbmag.string") == 0;
+}
+
+bool isEmptyStringValue(const void* value, uint32_t bytes) {
+    return bytes == 0 || (bytes == 1 && value && *(const char*)value == '\0');
 }
 
 /* SPSC seq 是 uint64 单调计数。用前向差比较：等于旧 floor 拒绝，普通递增
@@ -128,6 +174,8 @@ bool AuradspEngine::open(int sampleRate, int channels, size_t framesPerBuffer) {
      * 之后到达的参数按首次出现顺序重新积累。 */
     mParamShadow.clear();
     mParamShadowBytes = 0;
+    mParamRejected.clear();
+    mParamRejectedBytes = 0;
     /* 接入即"处理中"：引擎默认链为直通，宿主参数到达前不改变声音。
      * 如需听感基线，B5c 会在 attach 后经 vendor 参数下发完整会话参数。 */
     ALOGI("open: rate=%d ch=%d block=%zu handle=%p", mRate, mChannels, mBlock,
@@ -342,13 +390,14 @@ bool AuradspEngine::reconfigureLocked(int sampleRate) {
     mHasViz = false;
     mVizFloorSeq = 0;
     mFramesSinceLog.store(0);
-    mLastReplayTotal = static_cast<int>(mParamShadow.size());
+    const int rejected = static_cast<int>(mParamRejected.size());
+    mLastReplayTotal = static_cast<int>(mParamShadow.size()) + rejected;
     mLastReplayReplayed = replayed;
     mLastReplayFailed = mLastReplayTotal - replayed;
     auradsp_destroy(previous);
-    ALOGI("reconfigure: rate=%d ch=%d mode=%d block=%zu handle=%p replayed %d/%d (failed %d)",
+    ALOGI("reconfigure: rate=%d ch=%d mode=%d block=%zu handle=%p replayed %d/%d (failed %d, rejected %d)",
           mRate, mPinned.channels, mPinned.mode, mBlock, static_cast<void*>(mHandle),
-          mLastReplayReplayed, mLastReplayTotal, mLastReplayFailed);
+          mLastReplayReplayed, mLastReplayTotal, mLastReplayFailed, rejected);
     return true;
 }
 
@@ -399,6 +448,8 @@ void AuradspEngine::closeLocked() {
     mVizFloorSeq = 0;
     mParamShadow.clear();
     mParamShadowBytes = 0;
+    mParamRejected.clear();
+    mParamRejectedBytes = 0;
     mLastReplayTotal = 0;
     mLastReplayReplayed = 0;
     mLastReplayFailed = 0;
@@ -489,10 +540,87 @@ void AuradspEngine::recordParamLocked(const char* id, const void* value, uint32_
     mParamShadowBytes += bytes;
 }
 
+void AuradspEngine::recordRejectedLocked(const char* id, const void* value, uint32_t bytes) {
+    if (!id || !value || bytes == 0) return;
+    for (auto& rec : mParamRejected) {
+        if (rec.id != id) continue;
+        const size_t oldBytes = rec.bytes.size();
+        const size_t delta = bytes > oldBytes ? static_cast<size_t>(bytes) - oldBytes : 0;
+        if (mParamRejectedBytes + delta > kParamShadowMaxBytes) return;
+        rec.bytes.assign(static_cast<const uint8_t*>(value),
+                         static_cast<const uint8_t*>(value) + bytes);
+        mParamRejectedBytes = mParamRejectedBytes - oldBytes + bytes;
+        return;
+    }
+    if (mParamRejectedBytes + bytes > kParamShadowMaxBytes) return;
+    ParamRecord rec;
+    rec.id = id;
+    rec.bytes.assign(static_cast<const uint8_t*>(value),
+                     static_cast<const uint8_t*>(value) + bytes);
+    mParamRejected.push_back(std::move(rec));
+    mParamRejectedBytes += bytes;
+}
+
+void AuradspEngine::eraseRejectedLocked(const char* id) {
+    if (!id) return;
+    for (auto it = mParamRejected.begin(); it != mParamRejected.end(); ++it) {
+        if (it->id != id) continue;
+        mParamRejectedBytes -= it->bytes.size();
+        mParamRejected.erase(it);
+        return;
+    }
+}
+
+bool AuradspEngine::applyHrtfProfileLocked(const void* value, size_t bytes) {
+    if (!mHandle) return false;
+    if (bytes == 0) {
+        return auradsp_hrtf_clear(mHandle) == 0;
+    }
+    if (!value || bytes < 12 || (bytes - 12) % 4 != 0) return false;
+    int32_t head[3] = {0, 0, 0};
+    std::memcpy(head, value, sizeof(head));
+    const int count = head[0], taps = head[1], rate = head[2];
+    if (count < 1 || count > 32 || taps < 8 || taps > 128 ||
+        rate < 8000 || rate > 192000) {
+        return false;
+    }
+    const size_t dirsFloats = static_cast<size_t>(count) * 2;
+    const size_t irFloats = static_cast<size_t>(count) * static_cast<size_t>(taps);
+    const size_t need = 12 + (dirsFloats + irFloats * 2) * sizeof(float);
+    if (bytes != need) return false;
+    const uint8_t* raw = static_cast<const uint8_t*>(value) + 12;
+    std::vector<float> data(dirsFloats + irFloats * 2);
+    std::memcpy(data.data(), raw, data.size() * sizeof(float));
+    for (float v : data) {
+        if (!std::isfinite(v)) return false;
+    }
+    const float* dirs = data.data();
+    const float* left = dirs + dirsFloats;
+    const float* right = left + irFloats;
+    return auradsp_hrtf_load(mHandle, dirs, left, right, count, taps, rate) == 0;
+}
+
+void AuradspEngine::eraseParamLocked(const char* id) {
+    if (!id) return;
+    for (auto it = mParamShadow.begin(); it != mParamShadow.end(); ++it) {
+        if (it->id != id) continue;
+        mParamShadowBytes -= it->bytes.size();
+        mParamShadow.erase(it);
+        return;
+    }
+}
+
 int AuradspEngine::replayParamsLocked() {
     if (!mHandle) return 0;
     int failed = 0;
     for (const auto& rec : mParamShadow) {
+        if (rec.id == kIdHrtfProfile) {
+            if (!applyHrtfProfileLocked(rec.bytes.data(), rec.bytes.size())) {
+                ++failed;
+                ALOGW("replay '%s' failed", rec.id.c_str());
+            }
+            continue;
+        }
         const auradsp_status st = auradsp_set_param(
                 mHandle, rec.id.c_str(), rec.bytes.data(), static_cast<uint32_t>(rec.bytes.size()));
         if (st != AURADSP_OK) {
@@ -508,7 +636,23 @@ bool AuradspEngine::setEngineParam(const char* id, const void* value, uint32_t b
     const auradsp_status st = auradsp_set_param(mHandle, id, value, bytes);
     if (st != AURADSP_OK) {
         ALOGW("setParam %s failed: %d", id, static_cast<int>(st));
+        if (st == AURADSP_E_PARAM && bytes > 0 && isRejectedShadowId(id)) {
+            recordRejectedLocked(id, value, bytes);
+        }
         return false;
+    }
+    eraseRejectedLocked(id);
+    if (isClearActionId(id)) {
+        const char* target = clearActionTarget(id);
+        if (target) {
+            eraseParamLocked(target);
+            eraseRejectedLocked(target);
+        }
+        return true;
+    }
+    if (isClearableStringId(id) && isEmptyStringValue(value, bytes)) {
+        eraseParamLocked(id);
+        return true;
     }
     if (isGeometryPayloadId(id) &&
         !pinGeometryLocked(mChannels, mPinned.mode)) {
@@ -578,7 +722,26 @@ bool AuradspEngine::getVendorParam(int32_t id, void* out, size_t bytes) const {
 
 bool AuradspEngine::setNamedParam(const char* id, const void* value, size_t bytes) {
     std::lock_guard<std::mutex> lk(mMutex);
-    if (!id || !value || bytes == 0) return false;
+    if (!id) return false;
+    if (std::strcmp(id, kIdHrtfProfile) == 0) {
+        if (bytes > 0 && !value) return false;
+        const bool ok = applyHrtfProfileLocked(value, bytes);
+        if (!ok) return false;
+        if (bytes == 0) {
+            eraseParamLocked(id);
+        } else {
+            recordParamLocked(id, value, static_cast<uint32_t>(bytes));
+        }
+        return true;
+    }
+    if (bytes == 0) {
+        if (isClearableStringId(id)) {
+            static const char kEmpty = '\0';
+            return setEngineParam(id, &kEmpty, 1);
+        }
+        return false;
+    }
+    if (!value) return false;
     if (isPinnedGeometryId(id)) {
         ALOGW("setNamedParam '%s' rejected: geometry pinned to %dch by open()", id, mChannels);
         return false;

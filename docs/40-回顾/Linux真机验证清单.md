@@ -85,12 +85,19 @@ cat /proc/asound/cards    # 应出现 Loopback
       （非 null-sink）上验出声——真机 `pa_simple_get_latency` 含设备
       侧缓冲（实测 ~10.4k 帧），曾使泵的可用帧恒负而永不写入、无声；
       null-sink 环境验不出此问题
+- [ ] **无断续回归（L-04 第 10 轮）**：真实声卡连续播放 1 分钟以上，
+      PulseAudio（tlength 4096）与 ALSA 专家模式/驱动直采（buffer 8 periods
+      = 2048 帧，Linux 泵不再额外 sleep 5ms）均应无周期性爆音/欠载/断续；
+      若仍出现，记录 `pactl`/`arecord` xrun 与 `/tmp/auradsp_debug.log`
 
 ## 3b. ALSA 专家模式（二期，设置页 → Linux 设备卡切换后端）
 
 - [ ] 后端切到「ALSA 直连（专家模式）」后引擎自动重启，状态区
-      显示 ALSA 协商结果（目标：period 256 帧、buffer 1024、
+      显示 ALSA 协商结果（目标：period 256 帧、buffer 2048（8 periods）、
       float32 或 s16 回退）；切回 PulseAudio 同样自动恢复
+- [ ] **设备下拉（L-05 第 10 轮）**：Linux 设备卡的输出/采集设备行可直接
+      下拉选择已枚举设备（无需先点「编辑」手填）；采集设备空值显示
+      `hw:Loopback（默认）`；「编辑」仍可手填自定义设备名
 - [ ] **真实声卡直开**：设备名填 `hw:<卡>,<设备>`（如 `hw:1,0`）
       播放出声，与 PA 模式对比主观延迟（专家模式应明显更低）；
       设备名留空走 `default`
@@ -153,6 +160,10 @@ plugin_host_x64（开 multilib 构建时另有 plugin_host_x86）。
 
 - [x] **托盘**：面板出现 AuraDSP 图标（PNG）；关窗最小化到托盘不退出；
       右键菜单（显示主窗口 / 开机自启 / 退出）可用。
+      （第 10 轮复核：图标由 256 留白母版生成 22/24/32/48/64/96 多尺寸，
+      应用名/窗口标题为 AuraDSP，SNI Id/iconName 为 `auradsp`；XFCE/
+      libdbusmenu 点击走 `EventGroup`，旧包缺该方法导致菜单项点击无反应；
+      退出先 quit 再限时清理 DBus，避免退出卡顿。）
       已知桌面差异（2026-11-02 XFCE 实测）：XFCE systray 的
       `menu-is-primary=true` 时左键弹菜单（菜单项恢复窗口为可靠路径）；
       GNOME/KDE 按 ItemIsMenu=false 走 Activate 左键恢复。原生 GNOME

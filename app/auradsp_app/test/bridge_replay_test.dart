@@ -1,6 +1,7 @@
 // APP1-14/130/131：桥回放 channels.count 按能力钳制、回放只计
 // 真成功、viz/pcm 读数按缓冲容量钳制。
 import 'dart:ffi';
+import 'dart:typed_data';
 
 import 'package:auradsp_app/engine/bridge_manager.dart';
 import 'package:auradsp_app/engine/bridge_plugin_ffi.dart';
@@ -32,6 +33,12 @@ class _FakeBridge implements AudioBridgeCommon {
     strParams.add(id);
     return strRc[id] ?? 0;
   }
+  @override
+  int hrtfLoad(Float32List dirs, Float32List left, Float32List right,
+          int count, int taps, int rate) =>
+      0;
+  @override
+  int hrtfClear() => 0;
   @override
   int setBypass(bool on) => bypassRc;
   @override

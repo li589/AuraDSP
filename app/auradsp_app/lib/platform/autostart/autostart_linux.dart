@@ -189,6 +189,7 @@ final class LinuxAutoStart implements AutoStartPort {
         'Name=AuraDSP\n'
         'Exec=${desktopExecArg(launch)} --tray\n'
         'Icon=auradsp\n'
+        'StartupWMClass=com.auradsp.auradsp_app\n'
         'Terminal=false\n'
         'X-GNOME-Autostart-enabled=true\n',
         flush: true,

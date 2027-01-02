@@ -35,6 +35,7 @@
 static std::shared_mutex g_abLifecycleMutex;
 static std::mutex g_abParamWriteMutex;
 static std::mutex g_abStringWriteMutex;
+static std::mutex g_abHrtfMutex;
 
 extern "C" {
 
@@ -75,6 +76,19 @@ int ab_set_param_str(const char* id, const char* utf8, int bytes) {
     std::shared_lock<std::shared_mutex> life(g_abLifecycleMutex);
     std::lock_guard<std::mutex> write(g_abStringWriteMutex);
     return AB_OLD(_set_param_str)(id, utf8, bytes);
+}
+
+int ab_hrtf_load(const float* dirs, const float* left, const float* right,
+                 int count, int taps, int sample_rate) {
+    std::shared_lock<std::shared_mutex> life(g_abLifecycleMutex);
+    std::lock_guard<std::mutex> write(g_abHrtfMutex);
+    return AB_OLD(_hrtf_load)(dirs, left, right, count, taps, sample_rate);
+}
+
+int ab_hrtf_clear(void) {
+    std::shared_lock<std::shared_mutex> life(g_abLifecycleMutex);
+    std::lock_guard<std::mutex> write(g_abHrtfMutex);
+    return AB_OLD(_hrtf_clear)();
 }
 
 int ab_get_param(const char* id, int isFloat, void* out4) {

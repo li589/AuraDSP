@@ -208,6 +208,7 @@ class AlsaLib {
   required int wantPeriod,
   required List<int> formatPreference,
   int requestedChannels = 2,
+  int bufferPeriods = 4,
 }) {
   final pp = malloc<Pointer<Void>>();
   final namePtr = device.toNativeUtf8();
@@ -273,7 +274,7 @@ class AlsaLib {
     final rate = malloc<Uint32>()..value = requestedRate;
     final dir = malloc<Int32>()..value = 0;
     final period = malloc<Uint64>()..value = wantPeriod;
-    final buffer = malloc<Uint64>()..value = wantPeriod * 4;
+    final buffer = malloc<Uint64>()..value = wantPeriod * bufferPeriods;
     try {
       lib.hwParamsSetRateNear(pcm, params.cast(), rate, dir);
       lib.hwParamsSetPeriodNear(pcm, params.cast(), period, dir);

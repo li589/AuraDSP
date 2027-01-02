@@ -479,6 +479,24 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   Pointer<Void>? handle;
   AudioOut? audioOut;
 
+  // W-07：最近一次成功上传的 HRIR profile（桥启动/切换时随 replaySession
+  // 重放到桥引擎；控制 worker 重启后也能恢复）。
+  Float32List? hrtfDirsCache;
+  Float32List? hrtfLeftCache;
+  Float32List? hrtfRightCache;
+  int hrtfCountCache = 0;
+  int hrtfTapsCache = 0;
+  int hrtfRateCache = 0;
+
+  void clearHrtfCache() {
+    hrtfDirsCache = null;
+    hrtfLeftCache = null;
+    hrtfRightCache = null;
+    hrtfCountCache = 0;
+    hrtfTapsCache = 0;
+    hrtfRateCache = 0;
+  }
+
   /// 引擎建链采样率（init 时由 audioOut 协商值定格）：捕获链
   /// 重建输出/捕获设备时以它为请求率，防设备协商漂移导致
   /// 引擎变速变调（WindowsCaptureController 消费）。
@@ -1643,6 +1661,18 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       'bypass': bypass,
       'capabilityCh': capabilityCh,
       'skipStringIds': skipStringIds.toList(),
+      if (hrtfCountCache > 0 &&
+          hrtfDirsCache != null &&
+          hrtfLeftCache != null &&
+          hrtfRightCache != null)
+        'hrtf': {
+          'dirs': hrtfDirsCache,
+          'left': hrtfLeftCache,
+          'right': hrtfRightCache,
+          'count': hrtfCountCache,
+          'taps': hrtfTapsCache,
+          'rate': hrtfRateCache,
+        },
     });
     final rc = (r['rc'] as num?)?.toInt();
     if (rc == Status.ok) return;
@@ -1658,6 +1688,18 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       capabilityCh: capabilityCh,
       skipStringIds: skipStringIds,
     );
+    // W-07：同步回退路径同样把缓存的 HRIR profile 重放到桥引擎。
+    if (hrtfCountCache > 0 &&
+        hrtfDirsCache != null &&
+        hrtfLeftCache != null &&
+        hrtfRightCache != null) {
+      try {
+        bridge.hrtfLoad(hrtfDirsCache!, hrtfLeftCache!, hrtfRightCache!,
+            hrtfCountCache, hrtfTapsCache, hrtfRateCache);
+      } catch (e, st) {
+        swallow(e, st);
+      }
+    }
   }
 
   Future<void> startVbBridge({int? desiredChannels}) async {
@@ -3391,6 +3433,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       'count': count,
       'taps': taps,
       'rate': rate,
+      'bridgeId': bridgeManager.activeId,
     });
     if (result['error'] == 'hrtf_shape') {
       send({
@@ -3424,6 +3467,28 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       });
       return;
     }
+    final bridgeId = result['bridgeId'];
+    final brc = result['brc'];
+    final bridgeError = result['bridgeError'];
+    if (bridgeId is String &&
+        bridgeId.isNotEmpty &&
+        ((brc is int && brc < 0) ||
+            (bridgeError is String && bridgeError.isNotEmpty))) {
+      send({
+        'evt': 'hrtfStatus',
+        'gen': m['gen'],
+        'error': bridgeError is String && bridgeError.isNotEmpty
+            ? bridgeError
+            : 'hrtf_bridge_failed',
+      });
+      return;
+    }
+    hrtfDirsCache = dirs;
+    hrtfLeftCache = left;
+    hrtfRightCache = right;
+    hrtfCountCache = count;
+    hrtfTapsCache = taps;
+    hrtfRateCache = rate;
     send({
       'evt': 'hrtfStatus',
       'gen': m['gen'],
@@ -3435,7 +3500,10 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
 
   Future<void> handleHrtfClear(Map m) async {
     if (lib == null || handle == null) return;
-    final result = await controlRequest({'op': 'hrtfClear'});
+    final result = await controlRequest({
+      'op': 'hrtfClear',
+      'bridgeId': bridgeManager.activeId,
+    });
     if (result['rc'] is! int) {
       send({
         'evt': 'hrtfStatus',
@@ -3463,6 +3531,25 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       });
       return;
     }
+    final bridgeId = result['bridgeId'];
+    final brc = result['brc'];
+    final bridgeError = result['bridgeError'];
+    if (bridgeId is String &&
+        bridgeId.isNotEmpty &&
+        ((brc is int && brc < 0) ||
+            (bridgeError is String && bridgeError.isNotEmpty))) {
+      send({
+        'evt': 'hrtfStatus',
+        'gen': m['gen'],
+        'count': 0,
+        'taps': 0,
+        'error': bridgeError is String && bridgeError.isNotEmpty
+            ? bridgeError
+            : 'hrtf_bridge_failed',
+      });
+      return;
+    }
+    clearHrtfCache();
     send({
       'evt': 'hrtfStatus',
       'gen': m['gen'],
@@ -5590,7 +5677,10 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       if (bridgeManager.active != null) {
         pumpDelayMs = bridgeGated ? 50 : 10;
       } else if (audioOut != null && source != null) {
-        pumpDelayMs = 5;
+        // Linux 本地输出（PulseAudio simple / ALSA）的 read/write 本身阻塞
+        // 节流，额外 5ms 睡眠只会吃掉输出缓冲余量、把每次循环推到欠载边缘
+        // （L-04 真机断续）。Duration.zero 仍让出事件循环处理命令。
+        pumpDelayMs = PlatformProfile.isLinux ? 0 : 5;
       } else {
         pumpDelayMs = 20;
       }

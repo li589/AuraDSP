@@ -39,7 +39,7 @@ class AlsaAudioOut implements AudioOut {
   @override
   bool get supportsInvalidationReinit => false;
 
-  /// 目标 period 帧数：256 @48k ≈ 5.3ms。buffer 取 4 period。
+  /// 目标 period 帧数：256 @48k ≈ 5.3ms。buffer 取 8 period（2048 帧）。
   static const int targetPeriodFrames = 256;
 
   final String _device;
@@ -100,6 +100,10 @@ class AlsaAudioOut implements AudioOut {
       wantPeriod: targetPeriodFrames,
       formatPreference: const [alsaFormatFloatLe, alsaFormatS16Le],
       requestedChannels: requestedChannels,
+      // 8 periods × 256 = 2048 帧（≈43ms）：泵按 maxBlock=1024 读取/处理，
+      // 4 periods（1024）缓冲在采集读回与写回之间零余量，任何调度抖动都
+      // 直接 EPIPE 欠载成可闻断续（L-04）。
+      bufferPeriods: 8,
     );
     _pcm = neg.pcm;
     _format = neg.format;

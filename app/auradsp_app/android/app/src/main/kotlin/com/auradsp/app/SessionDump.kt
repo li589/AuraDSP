@@ -66,8 +66,13 @@ object SessionDump {
         """Session ID:\s*(\d+);\s*(?:uid|UID)\s*(\d+);?$BLOCK_BODY Attributes:$BLOCK_BODY Content type:\s*(\w+)\s*Usage:\s*(\w+)""",
     )
     private val audioServicePlayerRegex = Regex(
-        """AudioPlaybackConfiguration\b[^\r\n]*?\bu(?:id)?/pid:(\d+)/(\d+)\b[^\r\n]*?\busage=(\w+)[^\r\n]*?\bcontent=(\w+)[^\r\n]*?\bsessionId:(\d+)""",
+        """AudioPlaybackConfiguration\b[^\r\n]*?\bu(?:id)?/pid:(\d+)/(\d+)\b[^\r\n]*?\busage=(\w+)[^\r\n]*?\bcontent=(\w+)(?:[^\r\n]*?\bsessionId:(\d+))?""",
     )
+    private val flingerHeaderApi29 = Regex("""session\s+pid\s+count""", RegexOption.IGNORE_CASE)
+    private val flingerHeaderApi30 =
+        Regex("""session\s+cnt\s+pid\s+uid\s+name""", RegexOption.IGNORE_CASE)
+    private val flingerRowApi29 = Regex("""^\s*(\d+)\s+(\d+)\s+(\d+)\b""")
+    private val flingerRowApi30 = Regex("""^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\b""")
     private val captureAllowedRegex = Regex(
         """allowPlaybackCapture=(\S+)(?:\s*,)[^\r\n]*?packageName=(\S+)""",
     )
@@ -106,6 +111,14 @@ object SessionDump {
      */
     fun dumpAudioDirect(context: Context): String? =
         dumpServiceDirect(context, "audio")
+
+    /**
+     * 直接 binder dump `media.audio_flinger`（需要 DUMP 权限）。
+     * API 29/30 的 AudioPlaybackConfiguration 没有 sessionId，用这里的
+     * Global session refs 表按 pid 反查。
+     */
+    fun dumpAudioFlingerDirect(context: Context): String? =
+        dumpServiceDirect(context, "media.audio_flinger")
 
     private fun dumpServiceDirect(context: Context, serviceName: String): String? {
         if (!hasDumpPermission(context)) return null
@@ -212,18 +225,68 @@ object SessionDump {
         return bySession.values.toList()
     }
 
+    /**
+     * 解析 `dumpsys media.audio_flinger` 的 Global session refs 表，返回
+     * pid→sessionId（API 29 `session pid count` / API 30+ `session cnt pid uid name`）。
+     * 同一 pid 多条时保留首条（与 RootlessJamesDSP 的覆盖方向不同，避免把
+     * 后出现的播放线程误配给已结束的旧会话）。
+     */
+    fun parseAudioFlingerSessionRefs(dump: String): Map<Int, Int> {
+        val out = LinkedHashMap<Int, Int>()
+        val lines = dump.lines()
+        var i = 0
+        while (i < lines.size) {
+            if (!lines[i].contains("Global session refs")) {
+                i++
+                continue
+            }
+            if (i + 1 >= lines.size) break
+            val header = lines[i + 1]
+            val api30 = flingerHeaderApi30.containsMatchIn(header)
+            val api29 = flingerHeaderApi29.containsMatchIn(header)
+            if (!api30 && !api29) {
+                i += 2
+                continue
+            }
+            var j = i + 2
+            while (j < lines.size) {
+                val line = lines[j]
+                if (line.isBlank()) break
+                if (api30) {
+                    val m = flingerRowApi30.find(line)
+                    if (m == null) break
+                    val sid = m.groupValues[1].toIntOrNull() ?: break
+                    val pid = m.groupValues[3].toIntOrNull() ?: break
+                    if (sid > 0 && pid > 0) out.putIfAbsent(pid, sid)
+                } else {
+                    val m = flingerRowApi29.find(line)
+                    if (m == null) break
+                    val sid = m.groupValues[1].toIntOrNull() ?: break
+                    val pid = m.groupValues[2].toIntOrNull() ?: break
+                    if (sid > 0 && pid > 0) out.putIfAbsent(pid, sid)
+                }
+                j++
+            }
+            i = j
+        }
+        return out
+    }
+
     private fun parseAudioServiceEntries(
         dump: String,
         selfUid: Int,
         allowedByPkg: Map<String, Boolean>,
         pkgOfUid: (Int) -> String?,
+        pidToSid: Map<Int, Int> = emptyMap(),
     ): List<Entry> {
         val bySession = LinkedHashMap<Int, Entry>()
         for (m in audioServicePlayerRegex.findAll(dump)) {
             val uid = m.groupValues[1].toIntOrNull() ?: continue
+            val pid = m.groupValues[2].toIntOrNull() ?: continue
             val usage = m.groupValues[3]
             val contentType = m.groupValues[4]
-            val sid = m.groupValues[5].toIntOrNull() ?: continue
+            var sid = m.groupValues[5].toIntOrNull() ?: 0
+            if (sid <= 0) sid = pidToSid[pid] ?: 0
             if (sid <= 0) continue
             if (uid == selfUid || uid == AID_AUDIOSERVER) continue
             val pkg = pkgOfUid(uid) ?: uid.toString()
@@ -258,7 +321,24 @@ object SessionDump {
         audioDump: String?,
         selfUid: Int,
         pkgOfUid: (Int) -> String?,
+    ): List<Entry> = parseMerged(policyDump, audioDump, null, selfUid, pkgOfUid)
+
+    /**
+     * 带 AudioFlinger 兜底的合并解析：Android 10/11 的 AudioService dump
+     * 没有 sessionId 或给出 0 时，按 pid 从 Global session refs 反查。
+     */
+    fun parseMerged(
+        policyDump: String?,
+        audioDump: String?,
+        audioFlingerDump: String?,
+        selfUid: Int,
+        pkgOfUid: (Int) -> String?,
     ): List<Entry> {
+        val pidToSid = if (audioFlingerDump != null) {
+            parseAudioFlingerSessionRefs(audioFlingerDump)
+        } else {
+            emptyMap()
+        }
         val allowedByPkg = HashMap<String, Boolean>()
         if (policyDump != null) allowedByPkg.putAll(parseCaptureAllowed(policyDump))
         if (audioDump != null) allowedByPkg.putAll(parseCaptureAllowed(audioDump))
@@ -270,7 +350,7 @@ object SessionDump {
             }
         }
         if (audioDump != null && hasAudioServiceSection(audioDump)) {
-            for (e in parseAudioServiceEntries(audioDump, selfUid, allowedByPkg, pkgOfUid)) {
+            for (e in parseAudioServiceEntries(audioDump, selfUid, allowedByPkg, pkgOfUid, pidToSid)) {
                 bySession.putIfAbsent(e.sessionId, e)
             }
         }

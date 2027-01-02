@@ -25,6 +25,19 @@ class LinuxSniMenuLabels {
   });
 }
 
+/// 单个尺寸的托盘图标（PNG 字节写 hicolor 主题目录 + ARGB32 进 IconPixmap）。
+class LinuxSniIcon {
+  final int size;
+  final List<int> pngBytes;
+  final List<int> argbPixels;
+
+  const LinuxSniIcon({
+    required this.size,
+    required this.pngBytes,
+    required this.argbPixels,
+  });
+}
+
 class LinuxSniTray {
   LinuxSniTray({
     required this.onShowWindow,
@@ -32,10 +45,7 @@ class LinuxSniTray {
     required this.onAutostartToggle,
     required this.isAutostartEnabled,
     required this.iconName,
-    required this.iconPngBytes,
-    required this.iconArgbPixels,
-    required this.iconWidth,
-    required this.iconHeight,
+    required this.icons,
   });
 
   final Future<void> Function() onShowWindow;
@@ -44,10 +54,7 @@ class LinuxSniTray {
   final bool Function() isAutostartEnabled;
 
   final String iconName;
-  final List<int> iconPngBytes;
-  final List<int> iconArgbPixels;
-  final int iconWidth;
-  final int iconHeight;
+  final List<LinuxSniIcon> icons;
 
   DBusClient? _client;
   _SniItemObject? _item;
@@ -112,29 +119,46 @@ class LinuxSniTray {
     // ayatana-indicator-application 把 IconThemePath 追加进 GtkIconTheme
     // 搜索路径，GTK 按 `<主题>/<尺寸>/apps/<name>.png` 查找；同时保留
     // 扁平路径兼容直接按目录取图的宿主。
+    // 每个尺寸写真正对应分辨率的 PNG（旧实现把同一张 48px 图复制进
+    // 32/48/64 三个目录，面板按错误尺寸加载会被拉伸/裁剪）。
+    LinuxSniIcon pick(int size) {
+      var best = icons.first;
+      var bestDelta = (best.size - size).abs();
+      for (final icon in icons) {
+        final delta = (icon.size - size).abs();
+        if (delta < bestDelta) {
+          best = icon;
+          bestDelta = delta;
+        }
+      }
+      return best;
+    }
+
+    final flat = pick(48);
     final png = File('${dir.path}/$iconName.png');
-    png.writeAsBytesSync(iconPngBytes, flush: true);
-    for (final size in const [32, 48, 64]) {
+    png.writeAsBytesSync(flat.pngBytes, flush: true);
+    for (final size in const [22, 24, 32, 48, 64, 96]) {
+      final icon = pick(size);
       final themed = File(
         '${dir.path}/hicolor/${size}x$size/apps/$iconName.png',
       );
       themed.parent.createSync(recursive: true);
-      themed.writeAsBytesSync(iconPngBytes, flush: true);
+      themed.writeAsBytesSync(icon.pngBytes, flush: true);
     }
     _iconThemeDir = dir;
     return dir;
   }
 
   DBusValue _buildIconPixmapVariant() {
-    if (iconArgbPixels.isEmpty || iconWidth <= 0 || iconHeight <= 0) {
-      return DBusArray(DBusSignature('(iiay)'), const []);
-    }
+    final sorted = [...icons]..sort((a, b) => a.size.compareTo(b.size));
     return DBusArray(DBusSignature('(iiay)'), [
-      DBusStruct([
-        DBusInt32(iconWidth),
-        DBusInt32(iconHeight),
-        DBusArray.byte(iconArgbPixels),
-      ]),
+      for (final icon in sorted)
+        if (icon.size > 0 && icon.argbPixels.isNotEmpty)
+          DBusStruct([
+            DBusInt32(icon.size),
+            DBusInt32(icon.size),
+            DBusArray.byte(icon.argbPixels),
+          ]),
     ]);
   }
 
@@ -192,9 +216,16 @@ class LinuxSniTray {
     _menu = null;
     try {
       if (client != null) {
-        if (item != null) await client.unregisterObject(item);
-        if (menu != null) await client.unregisterObject(menu);
-        await client.close();
+        // 退出路径不能卡在 DBus 往返上：注销/关连接各设上限，超时后
+        // 由进程退出释放总线名（L-07 退出卡顿）。
+        final pending = <Future<void>>[
+          if (item != null) client.unregisterObject(item),
+          if (menu != null) client.unregisterObject(menu),
+        ];
+        if (pending.isNotEmpty) {
+          await Future.wait(pending).timeout(const Duration(milliseconds: 250));
+        }
+        await client.close().timeout(const Duration(milliseconds: 250));
       }
     } catch (e, st) {
       swallow(e, st);
@@ -317,7 +348,7 @@ class _SniItemObject extends DBusObject {
       case 'Category':
         return DBusGetPropertyResponse(const DBusString('ApplicationStatus'));
       case 'Id':
-        return DBusGetPropertyResponse(const DBusString('com.auradsp.auradsp_app'));
+        return DBusGetPropertyResponse(const DBusString('auradsp'));
       case 'Title':
         return DBusGetPropertyResponse(const DBusString('AuraDSP'));
       case 'Status':
@@ -365,7 +396,7 @@ class _SniItemObject extends DBusObject {
     if (interface != _iface) return DBusMethodErrorResponse.unknownInterface();
     return DBusGetAllPropertiesResponse({
       'Category': const DBusString('ApplicationStatus'),
-      'Id': const DBusString('com.auradsp.auradsp_app'),
+      'Id': const DBusString('auradsp'),
       'Title': const DBusString('AuraDSP'),
       'Status': const DBusString('Active'),
       'WindowId': const DBusInt32(0),
@@ -462,6 +493,14 @@ class _SniMenuObject extends DBusObject {
             DBusIntrospectArgument(DBusSignature('s'), DBusArgumentDirection.in_, name: 'eventId'),
             DBusIntrospectArgument(DBusSignature('v'), DBusArgumentDirection.in_, name: 'data'),
             DBusIntrospectArgument(DBusSignature('u'), DBusArgumentDirection.in_, name: 'timestamp'),
+          ]),
+          // L-07：libdbusmenu-gtk / xfce4-indicator-plugin 点击菜单项走
+          // EventGroup 批量事件而不是 Event；此前未实现导致点击无反应。
+          DBusIntrospectMethod('EventGroup', args: [
+            DBusIntrospectArgument(DBusSignature('a(isvu)'),
+                DBusArgumentDirection.in_, name: 'events'),
+            DBusIntrospectArgument(DBusSignature('ai'),
+                DBusArgumentDirection.out, name: 'idErrors'),
           ]),
           DBusIntrospectMethod('AboutToShow', args: [
             DBusIntrospectArgument(DBusSignature('i'), DBusArgumentDirection.in_, name: 'id'),
@@ -649,6 +688,19 @@ class _SniMenuObject extends DBusObject {
           unawaited(_onClicked(id));
         }
         return DBusMethodSuccessResponse();
+      case 'EventGroup':
+        final events = call.values.isNotEmpty ? call.values[0] : null;
+        if (events is DBusArray) {
+          for (final raw in events.children) {
+            if (raw is! DBusStruct || raw.children.length < 2) continue;
+            final id = raw.children[0].toNative() as int;
+            final eventId = raw.children[1].asString();
+            if (eventId == 'clicked') {
+              unawaited(_onClicked(id));
+            }
+          }
+        }
+        return DBusMethodSuccessResponse([DBusArray.int32(const [])]);
       case 'AboutToShow':
         return DBusMethodSuccessResponse([const DBusBoolean(false)]);
       case 'AboutToShowGroup':

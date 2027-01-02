@@ -47,6 +47,12 @@ extension StateCore on AppModel {
     // HAL 内引擎（AudioEffect），不再进本地 isolate——本地引擎在 Root
     // 模式不接线，发过去只会制造"已下发"的假象。attach 成功时的
     // replaySessionToEngine 走同一路由，全量快照由此补齐。
+    // A-04/A-05：Root 模式 HRIR profile 不走本地 isolate（DSP 在 HAL），
+    // 序列化为二进制命名参数下发；清除发 0 字节。
+    if (rootEffectAttached && (cmd == 'hrtfUpload' || cmd == 'hrtfClear')) {
+      unawaited(_routeHrtfToRootEffect(m));
+      return;
+    }
     if (rootEffectAttached &&
         (cmd == 'setParam' || cmd == 'setParamStr' || cmd == 'bypass')) {
       if (cmd == 'bypass') {
@@ -148,7 +154,23 @@ extension StateCore on AppModel {
       'root.route',
       data: {'id': id, 'cmd': m['cmd']},
     );
-    unawaited(rootEffect.setParam(id, value));
+    unawaited(rootEffect.setParam(id, value).then((ok) {
+      if (_disposed) return;
+      if (!ok && (id == 'convolver.ir.path' || id == 'ddc.load')) {
+        if (id == 'convolver.ir.path') convReady = false;
+        if (id == 'ddc.load') ddcReady = false;
+        postNotice(l10n.noticeRootFileStageFailed, level: NoticeLevel.warning);
+        _notifyUi();
+        return;
+      }
+      if (id == 'convolver.ir.path' ||
+          id == 'convolver.clear' ||
+          id == 'ddc.load' ||
+          id == 'convolver.enable' ||
+          id == 'ddc.enable') {
+        unawaited(_probeRootFileReady());
+      }
+    }));
     // LiveProg 编译结果在 HAL 进程内产生：编/删脚本后回读 status，
     // 否则 UI 永远停在「编译中/未应用」（本地引擎不编译 Root 脚本）。
     if (id == 'liveprog.code' ||
@@ -157,6 +179,92 @@ extension StateCore on AppModel {
         id == 'liveprogmc.enable') {
       _scheduleRootLiveprogStatusProbe(mc: id.startsWith('liveprogmc.'));
     }
+  }
+
+  /// A-04/A-05：Root 模式 HRIR profile 下发（序列化格式见
+  /// [HrtfProfile.toRootPayload] 与 HAL AuradspEngine::setNamedParam）。
+  Future<void> _routeHrtfToRootEffect(Map m) async {
+    final gen = m['gen'];
+    if (m['cmd'] == 'hrtfClear') {
+      final ok = await rootEffect.setParam(
+          'spatial.hrtf.profile', const <int>[]);
+      if (_disposed) return;
+      _onHrtfStatus({
+        'gen': gen,
+        'count': 0,
+        'taps': 0,
+        'error': ok ? '' : 'hrtf_root_failed',
+      });
+      return;
+    }
+    final dirs = m['dirs'];
+    final left = m['left'];
+    final right = m['right'];
+    final count = (m['count'] as num?)?.toInt() ?? 0;
+    final taps = (m['taps'] as num?)?.toInt() ?? 0;
+    final rate = (m['rate'] as num?)?.toInt() ?? 0;
+    if (dirs is! Float32List ||
+        left is! Float32List ||
+        right is! Float32List ||
+        hrtfPayloadShapeError(
+              dirs: dirs,
+              left: left,
+              right: right,
+              count: count,
+              taps: taps,
+            ) !=
+            null) {
+      _onHrtfStatus({
+        'gen': gen,
+        'error': 'hrtf_shape',
+        'detail': 'root payload shape mismatch',
+      });
+      return;
+    }
+    final profile = HrtfProfile(
+      name: '',
+      sampleRate: rate,
+      taps: taps,
+      dirs: dirs,
+      left: left,
+      right: right,
+    );
+    final ok = await rootEffect.setParam(
+        'spatial.hrtf.profile', profile.toRootPayload());
+    if (_disposed) return;
+    _onHrtfStatus({
+      'gen': gen,
+      'count': count,
+      'taps': taps,
+      'error': ok ? '' : 'hrtf_root_failed',
+    });
+  }
+
+  /// A-04/A-05：Root 模式文件型效果没有 isolate 的 paramResult/getParams
+  /// 回读，直接向 HAL 读引擎 `convolver.ready` / `ddc.ready`，避免卡片
+  /// 永远停在「未加载」或谎报就绪。
+  Future<void> _probeRootFileReady() async {
+    if (!rootEffectAttached) return;
+    final conv = await rootEffect.getParam('convolver.ready', 4);
+    final ddc = await rootEffect.getParam('ddc.ready', 4);
+    if (_disposed || !rootEffectAttached) return;
+    var changed = false;
+    if (conv != null && conv.length >= 4) {
+      final ready =
+          ByteData.sublistView(conv).getInt32(0, Endian.little) != 0;
+      if (convReady != ready) {
+        convReady = ready;
+        changed = true;
+      }
+    }
+    if (ddc != null && ddc.length >= 4) {
+      final ready = ByteData.sublistView(ddc).getInt32(0, Endian.little) != 0;
+      if (ddcReady != ready) {
+        ddcReady = ready;
+        changed = true;
+      }
+    }
+    if (changed) _notifyUi();
   }
 
   // ---- 命令下发 ----

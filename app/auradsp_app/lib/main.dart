@@ -411,6 +411,9 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           onGenerateTitle: (ctx) => l10nOf(ctx).appName,
           theme: _themeFor(model),
+          // 主题切换不做 200ms 颜色插值动画：大脚本编辑器每次样式插值
+          // 都会触发整稿重排，连续多帧重排会明显卡顿（owner 第10轮反馈）。
+          themeAnimationDuration: Duration.zero,
           home: ShellGate(model: model),
           builder: (ctx, child) {
             // 会话头只写一次：首帧后 MediaQuery/窗口尺寸才真实可用。

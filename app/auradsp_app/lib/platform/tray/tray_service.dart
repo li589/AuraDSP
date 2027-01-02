@@ -178,8 +178,7 @@ class TrayService implements WindowPort {
   /// 是否已初始化（供 UI 判断托盘/自启可用）
   bool get ready => _ready;
 
-  Future<Uint8List?> _loadLinuxIconBytes() async {
-    const assetName = 'assets/tray_icon.png';
+  Future<Uint8List?> _loadLinuxIconAsset(String assetName) async {
     for (final path in trayIconFileCandidates(
       executableDir: PlatformProfile.executableDir,
       assetName: assetName,
@@ -204,34 +203,57 @@ class TrayService implements WindowPort {
     return null;
   }
 
-  Future<({List<int> argb, int width, int height})?> _decodeTrayIconArgb(
-      Uint8List pngBytes) async {
-    try {
-      final codec = await ui.instantiateImageCodec(pngBytes);
-      final frame = await codec.getNextFrame();
-      final image = frame.image;
-      final width = image.width;
-      final height = image.height;
-      final data = await image.toByteData(
-        format: ui.ImageByteFormat.rawStraightRgba,
-      );
-      image.dispose();
-      codec.dispose();
-      if (data == null) return null;
-      final rgba = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
-      final argb = Uint8List(width * height * 4);
-      for (var i = 0, o = 0; i + 3 < rgba.length && o + 3 < argb.length;
-          i += 4, o += 4) {
-        argb[o] = rgba[i + 3];
-        argb[o + 1] = rgba[i];
-        argb[o + 2] = rgba[i + 1];
-        argb[o + 3] = rgba[i + 2];
+  /// 从高分辨率母版生成 SNI 各目标尺寸（22/24/32/48/64/96）的 PNG 与
+  /// ARGB32。旧实现直接把 48px 贴边源图原样塞进所有 hicolor 目录，
+  /// 面板按错误尺寸加载且内容贴边被裁剪（L-07）。
+  Future<List<LinuxSniIcon>> _buildLinuxSniIcons(Uint8List masterBytes) async {
+    const sizes = [22, 24, 32, 48, 64, 96];
+    final icons = <LinuxSniIcon>[];
+    for (final size in sizes) {
+      ui.Codec? codec;
+      ui.Image? image;
+      try {
+        codec = await ui.instantiateImageCodec(
+          masterBytes,
+          targetWidth: size,
+          targetHeight: size,
+        );
+        final frame = await codec.getNextFrame();
+        image = frame.image;
+        final png = await image.toByteData(format: ui.ImageByteFormat.png);
+        final raw = await image.toByteData(
+          format: ui.ImageByteFormat.rawStraightRgba,
+        );
+        if (png == null || raw == null) continue;
+        final pngBytes = Uint8List.fromList(
+          png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes),
+        );
+        final rgba = raw.buffer.asUint8List(
+          raw.offsetInBytes,
+          raw.lengthInBytes,
+        );
+        final argb = Uint8List(size * size * 4);
+        for (var i = 0, o = 0;
+            i + 3 < rgba.length && o + 3 < argb.length;
+            i += 4, o += 4) {
+          argb[o] = rgba[i + 3];
+          argb[o + 1] = rgba[i];
+          argb[o + 2] = rgba[i + 1];
+          argb[o + 3] = rgba[i + 2];
+        }
+        icons.add(LinuxSniIcon(
+          size: size,
+          pngBytes: pngBytes,
+          argbPixels: argb,
+        ));
+      } catch (e, st) {
+        swallow(e, st);
+      } finally {
+        image?.dispose();
+        codec?.dispose();
       }
-      return (argb: argb, width: width, height: height);
-    } catch (e, st) {
-      swallow(e, st);
-      return null;
     }
+    return icons;
   }
 
   void _replayPendingLocale() {
@@ -245,10 +267,11 @@ class TrayService implements WindowPort {
   /// Linux 专用 SNI 后端：ayatana-indicator-application 只读
   /// IconName/IconThemePath（nativeapi 的 IconName 恒为空会显示缺图）。
   Future<bool> _initLinuxSni() async {
-    final bytes = await _loadLinuxIconBytes();
-    if (bytes == null) return false;
-    final decoded = await _decodeTrayIconArgb(bytes);
-    if (decoded == null) return false;
+    final master = await _loadLinuxIconAsset('assets/tray_icon_256.png') ??
+        await _loadLinuxIconAsset('assets/tray_icon.png');
+    if (master == null) return false;
+    final icons = await _buildLinuxSniIcons(master);
+    if (icons.isEmpty) return false;
     final sni = LinuxSniTray(
       onShowWindow: _showWindow,
       onQuit: _quitApp,
@@ -258,11 +281,8 @@ class TrayService implements WindowPort {
         _sni?.setAutostartEnabled(_autoStart?.enabled ?? false);
       },
       isAutostartEnabled: () => _autoStart?.enabled ?? false,
-      iconName: 'auradsp_app',
-      iconPngBytes: bytes,
-      iconArgbPixels: decoded.argb,
-      iconWidth: decoded.width,
-      iconHeight: decoded.height,
+      iconName: 'auradsp',
+      icons: icons,
     );
     final ok = await sni.start();
     if (!ok) return false;
@@ -460,8 +480,16 @@ class TrayService implements WindowPort {
   }
 
   Future<void> _quitApp() async {
-    await dispose();
-    Application.instance.quit(0);
+    // 先发退出，再尽力清理托盘资源：DBus 注销/关连接可能等待面板回复，
+    // 旧实现先 await dispose 再 quit，托盘退出会卡顿数秒（L-07）。
+    try {
+      Application.instance.quit(0);
+    } catch (e, st) {
+      swallow(e, st);
+    }
+    unawaited(
+      dispose().timeout(const Duration(milliseconds: 300), onTimeout: () {}),
+    );
   }
 
   /// 移除托盘图标（退出时调用）

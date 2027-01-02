@@ -614,6 +614,16 @@ def main():
         and "ShizukuBridge.dumpAudioService()" in session_mute,
     )
     check(
+        "SessionMuteManager 第 10 轮：控制权丢失释放并广播 CLOSE + AudioFlinger pid→sid 兜底",
+        "setControlStatusListener" in session_mute
+        and "ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION" in session_mute
+        and "sendBroadcast" in session_mute
+        and ".hasControl()" not in session_mute
+        and "parseAudioFlingerSessionRefs" in session_dump
+        and "dumpAudioFlingerDirect" in session_mute
+        and "dumpAudioFlinger()" in session_mute,
+    )
+    check(
         "Root/Shizuku 会话入口第 9 轮：audio dump 兜底",
         "SessionDump.parseMerged(policy, audio" in root_bridge
         and "dumpsys audio" in root_bridge

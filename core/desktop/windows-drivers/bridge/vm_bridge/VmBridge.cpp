@@ -11,6 +11,7 @@
 #include "VizSilence.h"
 #include "../../02_voicemeeter_client/VmPumpCore.h"
 #include "../common/SehEngineGuard.h"
+#include "../common/BridgeHrtfStore.h"
 #include "../../02_voicemeeter_client/VmRemoteLoader.h"
 
 #include <cstdio>
@@ -51,6 +52,8 @@ using vmcore::FnEngGetActiveGeometry;
 using vmcore::FnEngSetParam;
 using vmcore::FnEngVizRead;
 using vmcore::FnEngStreamBoundary;
+using vmcore::FnEngHrtfLoad;
+using vmcore::FnEngHrtfClear;
 using vmcore::FnReg;
 using vmcore::FnStart;
 using vmcore::FnStop;
@@ -75,6 +78,8 @@ struct BridgeCtl {
     /* ENG-03 流边界（可选导出）：旧引擎无符号时 nullptr，test_start
      * 跳过通知降级；不入 ProcessingAbiReady 必备门。 */
     FnEngStreamBoundary streamBoundary = nullptr;
+    FnEngHrtfLoad hrtfLoad = nullptr;
+    FnEngHrtfClear hrtfClear = nullptr;
     PumpCtx ctx;
     HANDLE monitor = nullptr;
     volatile LONG running = 0;
@@ -91,6 +96,15 @@ struct BridgeCtl {
 };
 
 BridgeCtl g_b;
+// W-07：用户 HRIR profile 缓存（桥 DLL 进程级；三桥各自一份）。新建/
+// 重建组引擎句柄后自动重放，避免 HRIR 只进了 App 本地句柄而桥引擎退回
+// 参数化 HRTF。
+static aurabridge::HrtfStore g_hrtfStore;
+
+static void ApplyHrtfToEngine(void* e) {
+    if (!e || !g_b.hrtfLoad) return;
+    (void)g_hrtfStore.ApplyToEngine(e, g_b.hrtfLoad, g_b.hrtfClear);
+}
 
 // WIN-04：引擎控制面调用 SEH 守卫；异常置 ctx.engineFault 闩锁。
 static int VmSetParam(FnEngSetParam fn, void* eng, const char* id,
@@ -918,6 +932,8 @@ static void ClearProcessingAbi() {
     g_b.vizRead = nullptr;
     g_b.channelPeaks = nullptr;
     g_b.streamBoundary = nullptr;
+    g_b.hrtfLoad = nullptr;
+    g_b.hrtfClear = nullptr;
     g_b.ctx.process = nullptr;
     g_b.ctx.processGeometry = nullptr;
     g_b.ctx.requestGeometry = nullptr;
@@ -1408,6 +1424,8 @@ static bool CreateGroupEngineLocked(int g, float sr) {
         if (setP) (void)VmSetParam(setP, e, s.id, s.text, (unsigned)s.bytes);
     }
     ApplyLiveprogEnable(e, setP);
+    // W-07：用户 HRIR profile 随新组句柄重放（空 profile 时为空操作）。
+    ApplyHrtfToEngine(e);
     // 3) 插件由后台线程装载（重插件 2-4s，期间该路链关闭=直通）。
     // 参数/脚本就绪后才发布句柄：中途 RT 只看到 mask 位+空句柄 → 直通，
     // 绝不会拿到"参数还没回放"的出厂引擎。
@@ -1538,6 +1556,10 @@ void RebuildEngines(int groups, float sr) {
         // 缺失保持 nullptr 降级，不否决重建。
         g_b.streamBoundary = (FnEngStreamBoundary)GetProcAddress(
             g_b.eng, "auradsp_stream_boundary");
+        g_b.hrtfLoad = (FnEngHrtfLoad)GetProcAddress(
+            g_b.eng, "auradsp_hrtf_load");
+        g_b.hrtfClear = (FnEngHrtfClear)GetProcAddress(
+            g_b.eng, "auradsp_hrtf_clear");
         auto engAbiFn = (FnEngAbi)GetProcAddress(g_b.eng, "auradsp_abi");
         abiOk = engAbiFn && engAbiFn() == vmcore::kEngineAbiExpected;
         g_pluginFns.Resolve(g_b.eng);
@@ -1564,6 +1586,7 @@ void RebuildEngines(int groups, float sr) {
                 g_grpCreateFail[g].store(true, std::memory_order_release);
                 continue;
             }
+            ApplyHrtfToEngine(e);
             g_b.ctx.eng[g] = e;
             ClearGroupLoadFlags(g);
             g_grpWaitAt[g].store(GetTickCount64(), std::memory_order_release);
@@ -2026,6 +2049,10 @@ int vb_start(const char* engine_dll, const char* params_json) {
         // 保持 nullptr，test_start 跳过流边界通知。
         g_b.streamBoundary = (FnEngStreamBoundary)GetProcAddress(
             g_b.eng, "auradsp_stream_boundary");
+        g_b.hrtfLoad = (FnEngHrtfLoad)GetProcAddress(
+            g_b.eng, "auradsp_hrtf_load");
+        g_b.hrtfClear = (FnEngHrtfClear)GetProcAddress(
+            g_b.eng, "auradsp_hrtf_clear");
         // [PATCHED-AuraDSP P-028 §7-2] 引擎在位即强校验 ABI（缺符号同罪）；
         // 不符按引擎不可用降级透传——VM 桥无引擎本就合法，不比 ASIO/VAIO 硬失败。
         engAbiFn = (FnEngAbi)GetProcAddress(g_b.eng, "auradsp_abi");
@@ -2068,6 +2095,7 @@ int vb_start(const char* engine_dll, const char* params_json) {
                     g_grpCreateFail[g].store(true, std::memory_order_release);
                     continue;
                 }
+                ApplyHrtfToEngine(e);
                 g_b.ctx.eng[g] = e;
                 ClearGroupLoadFlags(g);
                 g_grpWaitAt[g].store(GetTickCount64(),
@@ -3227,6 +3255,45 @@ int vb_protect_test(int emaUs, int overStreak) {
     InterlockedExchange(&g_b.ctx.cbEmaUs, (LONG)emaUs);
     InterlockedExchange(&g_b.ctx.cbOverStreak, (LONG)overStreak);
     return 1;
+}
+
+// W-07：桥 HRIR profile 下发/清除。profile 先落桥内缓存，再应用到当前
+// 所有活组句柄；之后新建/CHANGE 重建的组句柄自动重放。返回生效句柄数
+// （>=0；0=已保存待建句柄），<0=参数非法/引擎拒绝。
+int vb_hrtf_load(const float* dirs, const float* left, const float* right,
+                 int count, int taps, int sample_rate) {
+    const int src = g_hrtfStore.Load(dirs, left, right, count, taps, sample_rate);
+    if (src < 0) return src;
+    std::lock_guard<std::mutex> eng(g_engineMut);
+    std::shared_lock<std::shared_mutex> life(g_engineLifecycle);
+    if (!g_b.hrtfLoad) return 0;
+    int applied = 0;
+    int failed = 0;
+    for (int g = 0; g < PumpCtx::kMaxGroups; ++g) {
+        void* e = g_b.ctx.eng[g];
+        if (!e) continue;
+        const int rc = g_hrtfStore.ApplyToEngine(e, g_b.hrtfLoad, g_b.hrtfClear);
+        if (rc == 1) {
+            ++applied;
+        } else if (rc < 0) {
+            ++failed;
+        }
+    }
+    return failed > 0 ? -4 : applied;
+}
+
+int vb_hrtf_clear(void) {
+    g_hrtfStore.Clear();
+    std::lock_guard<std::mutex> eng(g_engineMut);
+    std::shared_lock<std::shared_mutex> life(g_engineLifecycle);
+    if (!g_b.hrtfClear) return 0;
+    int failed = 0;
+    for (int g = 0; g < PumpCtx::kMaxGroups; ++g) {
+        void* e = g_b.ctx.eng[g];
+        if (!e) continue;
+        if (g_b.hrtfClear(e) != 0) ++failed;
+    }
+    return failed > 0 ? -4 : 0;
 }
 
 // ---- P5 统一桥契约（ab_*）：旧前缀过渡转发，见 bridge/common/aurabridge.h ----

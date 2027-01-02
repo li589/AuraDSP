@@ -54,6 +54,7 @@ object SessionMuteManager {
 
     private val lock = Any()
     private val effects = LinkedHashMap<Int, AudioEffect>()
+    private val effectPkgs = HashMap<Int, String>()
     private val failedAt = HashMap<Int, Long>()
     private val wakeLock = ReentrantLock()
     private val wakeSignal = wakeLock.newCondition()
@@ -185,6 +186,7 @@ object SessionMuteManager {
         failedAt.clear()
         val snapshot = effects.values.toList()
         effects.clear()
+        effectPkgs.clear()
         for (e in snapshot) releaseEffect(e)
     }
 
@@ -221,7 +223,12 @@ object SessionMuteManager {
         val dumps = loadDumps(app) ?: return
         val pm = app.packageManager
         val selfUid = Process.myUid()
-        val entries = SessionDump.parseMerged(dumps.first, dumps.second, selfUid) { uid ->
+        val entries = SessionDump.parseMerged(
+            dumps.first,
+            dumps.second,
+            dumps.third,
+            selfUid,
+        ) { uid ->
             runCatching { pm.getPackagesForUid(uid)?.firstOrNull() }.getOrNull()
         }
         val wanted = HashMap<Int, String>()
@@ -259,41 +266,54 @@ object SessionMuteManager {
     }
 
     /**
-     * 取会话来源：返回 (audio_policy, audio) 两份 dump 的配对。
+     * 取会话来源：返回 (audio_policy, audio, audio_flinger) 三份 dump 的配对。
      * Android 13+ audio_policy 没有 Players 段，必须再取 dumpsys audio 的
      * PlaybackActivityMonitor；旧设备 policy 自带 Players 段时不再多跑一次。
+     * Android 10/11 的 AudioService 行没有 sessionId（或为 0），补取
+     * media.audio_flinger 的 Global session refs 按 pid 反查。
      * 两路都不可用返回 null（保持现有效果不动，避免误释放）。
      */
-    private fun loadDumps(app: Context): Pair<String?, String?>? {
+    private fun loadDumps(app: Context): Triple<String?, String?, String?>? {
         if (SessionDump.hasDumpPermission(app)) {
             val policy = SessionDump.dumpDirect(app)
             val policyOk = policy != null && SessionDump.hasPlayerSection(policy)
             val audio = if (policyOk) null else SessionDump.dumpAudioDirect(app)
             val audioOk = audio != null && SessionDump.hasAudioServiceSection(audio)
-            if (policyOk || audioOk) return Pair(policy, audio)
+            if (policyOk || audioOk) {
+                val flinger = if (audioOk) SessionDump.dumpAudioFlingerDirect(app) else null
+                return Triple(policy, audio, flinger)
+            }
         }
         if (ShizukuBridge.running() && ShizukuBridge.granted()) {
             val policy = ShizukuBridge.dumpAudioPolicy()
             val policyOk = policy != null && SessionDump.hasPlayerSection(policy)
             val audio = if (policyOk) null else ShizukuBridge.dumpAudioService()
             val audioOk = audio != null && SessionDump.hasAudioServiceSection(audio)
-            if (policyOk || audioOk) return Pair(policy, audio)
+            if (policyOk || audioOk) {
+                val flinger = if (audioOk) ShizukuBridge.dumpAudioFlinger() else null
+                return Triple(policy, audio, flinger)
+            }
         }
         return null
     }
 
     private fun maintainExisting(sid: Int) {
-        val e = synchronized(lock) { effects[sid] } ?: return
+        val (e, pkg) = synchronized(lock) {
+            val fx = effects[sid] ?: return
+            fx to (effectPkgs[sid] ?: "")
+        }
         try {
+            // 每次轮询重施 -200 dB：部分应用会重置会话效果参数但不触发
+            // enabled 变化；DP 写入幂等，开销远小于会话失控时的双声。
+            if (e is DynamicsProcessing) {
+                e.setInputGainAllChannelsTo(-200f)
+            }
             if (!e.enabled) {
                 e.enabled = true
-                if (e is DynamicsProcessing) {
-                    e.setInputGainAllChannelsTo(-200f)
-                }
             }
         } catch (t: Throwable) {
             Log.w(TAG, "session mute maintain failed: sid=$sid ${t.message}")
-            releaseSession(sid)
+            onControlLost(sid, pkg, e)
         }
     }
 
@@ -329,17 +349,39 @@ object SessionMuteManager {
                 return false
             }
             effects[sid] = effect
+            effectPkgs[sid] = pkg
         }
         try {
             effect.setEnableStatusListener { fx, enabled ->
-                if (!enabled) {
+                if (!enabled && isTracked(sid, fx)) {
                     runCatching {
-                        fx.enabled = true
                         if (fx is DynamicsProcessing) {
                             fx.setInputGainAllChannelsTo(-200f)
                         }
+                        fx.enabled = true
                     }.onFailure {
                         Log.w(TAG, "session mute re-enable failed: sid=$sid pkg=$pkg")
+                        onControlLost(sid, pkg, fx)
+                    }
+                }
+            }
+            effect.setControlStatusListener { fx, controlGranted ->
+                if (!isTracked(sid, fx)) return@setControlStatusListener
+                if (!controlGranted) {
+                    // 控制权被其它效果（或应用自己的音效）夺走：此时原声
+                    // 不再被静音，必须先让应用释放控制会话再重挂，否则
+                    // 用户会听到「原声 + 处理声」双声（A-02 网易云）。
+                    Log.w(TAG, "session mute control lost: sid=$sid pkg=$pkg")
+                    onControlLost(sid, pkg, fx)
+                } else {
+                    runCatching {
+                        if (fx is DynamicsProcessing) {
+                            fx.setInputGainAllChannelsTo(-200f)
+                        }
+                        fx.enabled = true
+                    }.onFailure {
+                        Log.w(TAG, "session mute regain control failed: sid=$sid pkg=$pkg")
+                        onControlLost(sid, pkg, fx)
                     }
                 }
             }
@@ -348,16 +390,44 @@ object SessionMuteManager {
         return true
     }
 
+    private fun isTracked(sid: Int, effect: AudioEffect): Boolean =
+        synchronized(lock) { effects[sid] === effect }
+
+    /**
+     * 会话控制丢失：释放本地静音效果，并向应用广播
+     * CLOSE_AUDIO_EFFECT_CONTROL_SESSION 让它关闭自己的音效控制会话；
+     * 下一轮轮询会重新挂上静音效果（与 RootlessJamesDSP 同路径）。
+     */
+    private fun onControlLost(sid: Int, pkg: String, effect: AudioEffect) {
+        val pkgName = synchronized(lock) {
+            if (effects[sid] !== effect) return
+            effects.remove(sid)
+            val name = effectPkgs.remove(sid) ?: pkg
+            failedAt.remove(sid)
+            name
+        }
+        releaseEffect(effect)
+        val app = appContext ?: return
+        val intent = Intent(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION).apply {
+            putExtra(AudioEffect.EXTRA_PACKAGE_NAME, pkgName)
+            putExtra(AudioEffect.EXTRA_AUDIO_SESSION, sid)
+            putExtra("rootlessjamesdsp.ignore", 1)
+        }
+        runCatching { app.sendBroadcast(intent) }
+        Log.i(TAG, "session mute control session closed: sid=$sid pkg=$pkgName")
+        wake()
+    }
+
     private fun createMuteEffect(sid: Int): AudioEffect? {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             try {
                 val dp = DynamicsProcessing(Int.MAX_VALUE, sid, null)
                 dp.setInputGainAllChannelsTo(-200f)
                 dp.enabled = true
-                if (dp.hasControl() && dp.enabled) {
-                    return dp
-                }
-                runCatching { dp.release() }
+                // 不检查 hasControl()：部分 ROM/播放器在刚挂上时控制权
+                // 异步授予（RootlessJamesDSP 同口径），检查会把可用效果
+                // 误判失败并落到不生效的 Volume 回退，原声因此漏出。
+                return dp
             } catch (t: Throwable) {
                 Log.w(TAG, "DynamicsProcessing mute unavailable: sid=$sid ${t.message}")
             }
@@ -391,12 +461,7 @@ object SessionMuteManager {
             setParam.invoke(effect, 2, 1)
             setParam.invoke(effect, 0, -96)
             effect.enabled = true
-            if (effect.hasControl() && effect.enabled) {
-                effect
-            } else {
-                runCatching { effect.release() }
-                null
-            }
+            effect
         } catch (t: Throwable) {
             Log.w(TAG, "hidden Volume mute unavailable: sid=$sid ${t.message}")
             runCatching { effect?.release() }
@@ -407,6 +472,7 @@ object SessionMuteManager {
     private fun releaseSession(sid: Int) {
         val effect = synchronized(lock) {
             failedAt.remove(sid)
+            effectPkgs.remove(sid)
             effects.remove(sid)
         }
         if (effect != null) releaseEffect(effect)

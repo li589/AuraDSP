@@ -744,6 +744,44 @@ extension StateSession on AppModel {
     return ok ? resolved : null;
   }
 
+  /// A-07：构造含无效参数的测试预设（当前模型快照 + 非法 arbmag 曲线）。
+  /// 纯函数，不落盘；供调试卡与测试使用。
+  AuraPreset buildInvalidParamTestPreset() {
+    final base = PresetLibrary.snapshot(
+      this,
+      name: PresetLibrary.invalidParamTestPresetName,
+      category: 'Test',
+      description: 'A-07 replay-failed test: arbmag.string contains an invalid '
+          '(non-finite) curve so HAL rejects it and counts it on replay.',
+    );
+    final params = Map<String, dynamic>.from(base.params);
+    final rawArb = params['arbmag'];
+    final arbmag = rawArb is Map
+        ? Map<String, dynamic>.from(rawArb)
+        : <String, dynamic>{};
+    arbmag['string'] = PresetLibrary.invalidParamTestCurve;
+    params['arbmag'] = arbmag;
+    return AuraPreset(
+      schemaVersion: base.schemaVersion,
+      name: base.name,
+      category: base.category,
+      description: base.description,
+      author: base.author,
+      createdAt: base.createdAt,
+      isFactory: false,
+      params: params,
+    );
+  }
+
+  /// 调试卡入口：把 A-07 无效参数预设写入用户预设目录，返回预设名；失败 null。
+  String? generateInvalidParamTestPreset() {
+    final preset = buildInvalidParamTestPreset();
+    final ok = PresetLibrary.saveUserPreset(preset);
+    if (!ok) return null;
+    _notifyUi();
+    return preset.name;
+  }
+
   /// 返回被跳过（部分应用）的节数；>0 时面板必须提示而非谎报「已载入」。
   int loadPreset(AuraPreset preset) {
     _isApplyingPreset = true;

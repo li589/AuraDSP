@@ -69,6 +69,9 @@ public:
 private:
     bool setEngineParam(const char* id, const void* value, uint32_t bytes);
     bool getEngineParam(const char* id, void* out, uint32_t bytes) const;
+    /* A-04/A-05：Root 模式 HRIR profile 二进制载荷（0 字节 = 清除）。 */
+    bool applyHrtfProfileLocked(const void* value, size_t bytes);
+    void eraseParamLocked(const char* id);
     /* 持锁清理：open()/close()/reset() 共用。mMutex 非递归，open() 不得调用
      * close()（2026-12-05 审查 G3-4：open 失败后框架重试即在 binder 线程自锁）。 */
     void closeLocked();
@@ -85,6 +88,13 @@ private:
      * 满足 Engine.h「reset 保留配置」契约。超 1 MiB 的写入丢弃并告警。
      * 调用方持 mMutex。 */
     void recordParamLocked(const char* id, const void* value, uint32_t bytes);
+    /* A-07：被引擎以 E_PARAM 拒绝的内容型参数（arbmag.string / eq.curve /
+     * liveprog.code / liveprogmc.code / graph.order / 文件路径等）单独记账。
+     * 它们从未生效，绝不进入参数影子；但 reset/换率重放时如实计入
+     * replayFailed，让「预设里有无效参数」在重放降级状态里可见。后续同一
+     * id 的成功写入会清除这条记录。 */
+    void recordRejectedLocked(const char* id, const void* value, uint32_t bytes);
+    void eraseRejectedLocked(const char* id);
     int replayParamsLocked();
 
     mutable std::mutex mMutex;            /* 控制面参数桥（非 RT 路径） */
@@ -117,6 +127,8 @@ private:
     };
     std::vector<ParamRecord> mParamShadow;  /* 首次出现顺序，同 id 就地更新 */
     size_t mParamShadowBytes = 0;
+    std::vector<ParamRecord> mParamRejected;  /* A-07：设置期 E_PARAM 拒绝，仅计重放失败 */
+    size_t mParamRejectedBytes = 0;
     /* 最近一次重建的重放结果（P2 §4.8 的 replay_failed）。受 mMutex 保护。 */
     int mLastReplayTotal = 0;
     int mLastReplayReplayed = 0;

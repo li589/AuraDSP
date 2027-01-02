@@ -1095,6 +1095,17 @@ extension AudioAndroidState on AppModel {
     return false;
   }
 
+  /// A-03：刷新 Shizuku 状态（探测三态 + 已就绪时一并拉会话表）。
+  /// 设置页「刷新」按钮走这里：授权/服务状态变化后无需退出重进。
+  Future<void> refreshShizukuStatus() async {
+    await refreshAndroidModeProbe();
+    if (_disposed) return;
+    final p = androidModeProbe;
+    if (p.shizukuRunning && p.shizukuGranted) {
+      await refreshShizukuSessions();
+    }
+  }
+
   /// 拉一次「当前出声应用」会话表（Shizuku 模式设置页用）。
   Future<void> refreshShizukuSessions() async {
     final list = await shizuku.sessions();

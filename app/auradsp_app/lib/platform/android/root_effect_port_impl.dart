@@ -4,6 +4,8 @@
 /// 参数编解码。异常一律收敛成短码，不向业务层抛。
 library;
 
+import 'dart:convert';
+
 import 'package:flutter/services.dart';
 
 import '../port/root_effect.dart';
@@ -195,17 +197,46 @@ class AndroidRootEffectPort implements RootEffectPort {
   Future<bool> setParam(String id, List<int> value) =>
       _enqueue(() => _setParam(id, value));
 
+  static const Set<String> _rootFileParamIds = {
+    'convolver.ir.path',
+    'ddc.load',
+  };
+
   Future<bool> _setParam(String id, List<int> value) async {
+    var payload = value;
+    if (_rootFileParamIds.contains(id) && value.isNotEmpty) {
+      final path = utf8.decode(value, allowMalformed: true).trim();
+      if (path.isNotEmpty) {
+        final staged = await _stageFile(path);
+        if (staged == null || staged.isEmpty) return false;
+        payload = utf8.encode(staged);
+      }
+    }
     try {
       final ok = await _channel.invokeMethod<bool>(
         _enhanced ? 'watchSetParam' : 'setParam',
-        <String, Object?>{'name': id, 'value': value},
+        <String, Object?>{'name': id, 'value': payload},
       );
       return ok == true;
     } on PlatformException {
       return false;
     } on MissingPluginException {
       return false;
+    }
+  }
+
+  /// A-04/A-05：Root 模式 HAL 运行在 audioserver 进程，读不到 App 私有
+  /// 目录；原生侧经 root 复制到 /data/misc/audioserver/auradsp/ 后回路径。
+  Future<String?> _stageFile(String path) async {
+    try {
+      return await _channel.invokeMethod<String>(
+        'stageFile',
+        <String, Object?>{'path': path},
+      );
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
     }
   }
 

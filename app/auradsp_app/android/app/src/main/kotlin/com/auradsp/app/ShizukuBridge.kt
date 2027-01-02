@@ -137,4 +137,7 @@ object ShizukuBridge {
 
     /** AudioService 原始 dump（dumpsys audio；Android 13+ 活跃播放会话来源）。 */
     fun dumpAudioService(): String? = exec("dumpsys audio")
+
+    /** AudioFlinger 原始 dump（API 29/30 无 sessionId 时按 pid 反查）。 */
+    fun dumpAudioFlinger(): String? = exec("dumpsys media.audio_flinger")
 }

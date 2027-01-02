@@ -912,6 +912,8 @@ extension StateEvents on AppModel {
     switch (error) {
       case 'hrtf_local_only':
         return l10n.spatialHrtfLocalOnly;
+      case 'hrtf_root_failed':
+        return l10n.spatialHrtfRootFailed;
       case 'hrtf_shape':
         final detail = raw['detail'];
         return l10n.spatialHrtfShapeError(

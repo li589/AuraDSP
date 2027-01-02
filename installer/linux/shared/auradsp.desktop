@@ -8,5 +8,6 @@ Exec=auradsp
 Icon=auradsp
 Categories=AudioVideo;Audio;
 Keywords=DSP;Equalizer;Audio;Effects;VST;CLAP;
+StartupWMClass=com.auradsp.auradsp_app
 StartupNotify=true
 Terminal=false

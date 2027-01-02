@@ -126,6 +126,27 @@ abstract final class ResourceGate {
     }
   }
 
+  /// 异步文本读取：与 [readText] 同口径，但不阻塞 UI 线程（导入大脚本
+  /// 时由调用方配合超时使用）。读取/解码仍由 Dart IO 线程池完成。
+  static Future<ResourceRead> readTextAsync(
+    String path, {
+    int maxBytes = maxTextBytes,
+  }) async {
+    try {
+      final file = File(path);
+      if (!await file.exists()) return _missing;
+      final length = await file.length();
+      if (length > maxBytes) {
+        return ResourceRead._(null, length, ResourceIssue.tooLarge);
+      }
+      final text = await file.readAsString(encoding: utf8);
+      return ResourceRead._(text, length, ResourceIssue.ok);
+    } catch (e, st) {
+      swallow(e, st);
+      return _unreadable;
+    }
+  }
+
   static JsonRead readJson(
     String path, {
     int maxBytes = maxJsonBytes,

@@ -38,6 +38,7 @@
 #include "../../common/AuraVaioIpc.h"
 #include "../../common/HostGeometry.h"
 #include "../common/SehEngineGuard.h"
+#include "../common/BridgeHrtfStore.h"
 #include "../../02_voicemeeter_client/VmPumpCore.h"
 #include "vaio_pump_wait.h"
 
@@ -95,6 +96,8 @@ using vmcore::FnEngProcessGeometry;
 using vmcore::FnEngSetParam;
 using vmcore::FnEngVizRead;
 using vmcore::FnEngStreamBoundary;
+using vmcore::FnEngHrtfLoad;
+using vmcore::FnEngHrtfClear;
 using vmcore::PumpCtx;
 
 // 参数镜像（应对采样率变化或设备切换后重放）
@@ -286,6 +289,8 @@ struct VaioBridgeCtl {
     FnEngGetParam fnGetParam = nullptr;
     FnEngVizRead fnVizRead = nullptr;
     FnEngStreamBoundary fnStreamBoundary = nullptr;  // ENG-03 可选导出
+    FnEngHrtfLoad fnHrtfLoad = nullptr;  // W-07 可选导出
+    FnEngHrtfClear fnHrtfClear = nullptr;
     void* pEngine = nullptr;
     std::wstring enginePath;
 
@@ -442,6 +447,14 @@ void FreeTestFile() {
     g_vaio.tc.testPos = 0;
 }
 
+// W-07：用户 HRIR profile 缓存（桥 DLL 进程级）；新引擎创建后自动重放。
+static aurabridge::HrtfStore g_hrtfStore;
+
+static void ApplyHrtfToEngine(void* e) {
+    if (!e || !g_vaio.fnHrtfLoad) return;
+    (void)g_hrtfStore.ApplyToEngine(e, g_vaio.fnHrtfLoad, g_vaio.fnHrtfClear);
+}
+
 void DestroyEngine() {
     if (g_vaio.pEngine && g_vaio.fnDestroy &&
         InterlockedCompareExchange(&g_vaio.engineFault, 0, 0) == 0) {
@@ -465,6 +478,8 @@ void DestroyEngine() {
     g_vaio.fnGetParam = nullptr;
     g_vaio.fnVizRead = nullptr;
     g_vaio.fnStreamBoundary = nullptr;
+    g_vaio.fnHrtfLoad = nullptr;
+    g_vaio.fnHrtfClear = nullptr;
     g_pluginFns.Resolve(nullptr);
     g_vaio.enginePath.clear();
     g_vaio.requestedGeometry.Reset();
@@ -2346,6 +2361,10 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
         // test_start 跳过流边界通知，不入下方必备门。
         g_vaio.fnStreamBoundary = (FnEngStreamBoundary)GetProcAddress(
             g_vaio.hEngineMod, "auradsp_stream_boundary");
+        g_vaio.fnHrtfLoad = (FnEngHrtfLoad)GetProcAddress(
+            g_vaio.hEngineMod, "auradsp_hrtf_load");
+        g_vaio.fnHrtfClear = (FnEngHrtfClear)GetProcAddress(
+            g_vaio.hEngineMod, "auradsp_hrtf_clear");
         // [PATCHED-AuraDSP P-028 §7-2] 加载后强校验引擎 ABI（auradsp_abi 缺失也算不兼容）
         engAbiFn = (FnEngAbi)GetProcAddress(g_vaio.hEngineMod, "auradsp_abi");
         engAbi = engAbiFn ? engAbiFn() : 0;
@@ -2645,6 +2664,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
         return -12;
     }
     g_vaioEngineOk.store(true, std::memory_order_release);
+    ApplyHrtfToEngine(g_vaio.pEngine);
 
     auradsp_geometry initialActive{0, 0, 0};
     if (!g_vaio.fnGetActiveGeometry ||
@@ -3409,6 +3429,23 @@ int vaio_plugin_slot_get_channels(int slot) {
     if (!InterlockedCompareExchange(&g_vaio.running, 0, 0)) return 0xFF;
     if (!g_vaio.pEngine || !g_pluginFns.Ready()) return 0xFF;
     return g_pluginFns.getChannels(g_vaio.pEngine, slot);
+}
+
+// W-07：桥 HRIR profile 下发/清除（返回生效引擎数 >=0；0=已保存待引擎）。
+int vaio_hrtf_load(const float* dirs, const float* left, const float* right,
+                   int count, int taps, int sample_rate) {
+    const int src = g_hrtfStore.Load(dirs, left, right, count, taps, sample_rate);
+    if (src < 0) return src;
+    if (!g_vaio.pEngine || !g_vaio.fnHrtfLoad) return 0;
+    const int rc = g_hrtfStore.ApplyToEngine(g_vaio.pEngine, g_vaio.fnHrtfLoad,
+                                             g_vaio.fnHrtfClear);
+    return rc < 0 ? -4 : rc;
+}
+
+int vaio_hrtf_clear(void) {
+    g_hrtfStore.Clear();
+    if (!g_vaio.pEngine || !g_vaio.fnHrtfClear) return 0;
+    return g_vaio.fnHrtfClear(g_vaio.pEngine) == 0 ? 0 : -4;
 }
 
 // ---- P5 统一桥契约（ab_*）：旧前缀过渡转发，见 bridge/common/aurabridge.h ----

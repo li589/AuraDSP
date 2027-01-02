@@ -24,6 +24,7 @@
 #include "AsioDriverShared.h"  // 虚拟 ASIO 驱动遥测契约（S3）
 #include "../../common/HostGeometry.h"
 #include "../common/SehEngineGuard.h"
+#include "../common/BridgeHrtfStore.h"
 #include "../../02_voicemeeter_client/VmPumpCore.h"  // TryLoadEngine / FillTestSignal / FnEng*
 
 #include <cstdio>
@@ -88,6 +89,8 @@ using vmcore::FnEngRequestGeometry;
 using vmcore::FnEngSetParam;
 using vmcore::FnEngVizRead;
 using vmcore::FnEngStreamBoundary;
+using vmcore::FnEngHrtfLoad;
+using vmcore::FnEngHrtfClear;
 using vmcore::PumpCtx;
 
 // PCM tap（Client 形态）：处理后立体声 PCM（L/R 交织 float32）。
@@ -111,6 +114,8 @@ struct BridgeCtl {
     FnEngVizRead vizRead = nullptr;
     FnEngPcmRead pcmRead = nullptr;
     FnEngStreamBoundary streamBoundary = nullptr;  // ENG-03 可选导出
+    FnEngHrtfLoad hrtfLoad = nullptr;  // W-07 可选导出
+    FnEngHrtfClear hrtfClear = nullptr;
     void* engine = nullptr;
     std::wstring enginePath;      // 加载到的引擎 DLL（宽字节原样）
     // 驱动信息（status 用）
@@ -458,6 +463,14 @@ void ApplyParamsString(const char* s, int forcedChannels) {
     }
 }
 
+// W-07：用户 HRIR profile 缓存（桥 DLL 进程级）；新引擎创建后自动重放。
+static aurabridge::HrtfStore g_hrtfStore;
+
+static void ApplyHrtfToEngine(void* e) {
+    if (!e || !g_b.hrtfLoad) return;
+    (void)g_hrtfStore.ApplyToEngine(e, g_b.hrtfLoad, g_b.hrtfClear);
+}
+
 void DestroyEngine() {
     if (g_b.engine && g_b.destroy) g_b.destroy(g_b.engine);
     g_b.engine = nullptr;
@@ -473,6 +486,8 @@ void DestroyEngine() {
     g_b.vizRead = nullptr;
     g_b.pcmRead = nullptr;
     g_b.streamBoundary = nullptr;
+    g_b.hrtfLoad = nullptr;
+    g_b.hrtfClear = nullptr;
     g_b.destroy = nullptr;
     g_pluginFns.Resolve(nullptr);
     g_b.enginePath.clear();
@@ -675,6 +690,10 @@ int asio_start_ex(const char* driver_name, const char* engine_dll,
         // test_start 跳过流边界通知，不入下方必备门。
         g_b.streamBoundary = (FnEngStreamBoundary)GetProcAddress(
             g_b.engMod, "auradsp_stream_boundary");
+        g_b.hrtfLoad = (FnEngHrtfLoad)GetProcAddress(
+            g_b.engMod, "auradsp_hrtf_load");
+        g_b.hrtfClear = (FnEngHrtfClear)GetProcAddress(
+            g_b.engMod, "auradsp_hrtf_clear");
         // [PATCHED-AuraDSP P-028 §7-2] 加载后强校验引擎 ABI（auradsp_abi 缺失也算不兼容）
         engAbiFn = (FnEngAbi)GetProcAddress(g_b.engMod, "auradsp_abi");
         engAbi = engAbiFn ? engAbiFn() : 0;
@@ -758,6 +777,7 @@ int asio_start_ex(const char* driver_name, const char* engine_dll,
             g_b.startRc = -6;
             return -6;
         }
+        ApplyHrtfToEngine(g_b.engine);
 
         // 6) 创建 nCh 声道输入（ch0..nCh-1）+ 输出（out_pair..out_pair+nCh-1）缓冲
         if (!g_b.host.create_io(nCh, buf_size, out_pair, why)) {
@@ -786,6 +806,7 @@ int asio_start_ex(const char* driver_name, const char* engine_dll,
                 g_b.startRc = -6;
                 return -6;
             }
+            ApplyHrtfToEngine(g_b.engine);
         }
 
         if (!SeedBridgeGeometry()) {
@@ -1375,6 +1396,23 @@ int asio_plugin_slot_get_channels(int slot) {
     PluginSessionGuard guard;  // RV27-B-02 代际+running 复检
     if (!guard.ok()) return 0xFF;
     return auraplugin::SlotGetChannels(g_b.engine, g_pluginFns, slot);
+}
+
+// W-07：桥 HRIR profile 下发/清除（返回生效引擎数 >=0；0=已保存待引擎）。
+int asio_hrtf_load(const float* dirs, const float* left, const float* right,
+                   int count, int taps, int sample_rate) {
+    const int src = g_hrtfStore.Load(dirs, left, right, count, taps, sample_rate);
+    if (src < 0) return src;
+    if (!g_b.engine || !g_b.hrtfLoad) return 0;
+    const int rc = g_hrtfStore.ApplyToEngine(g_b.engine, g_b.hrtfLoad,
+                                             g_b.hrtfClear);
+    return rc < 0 ? -4 : rc;
+}
+
+int asio_hrtf_clear(void) {
+    g_hrtfStore.Clear();
+    if (!g_b.engine || !g_b.hrtfClear) return 0;
+    return g_b.hrtfClear(g_b.engine) == 0 ? 0 : -4;
 }
 
 // ---- P5 统一桥契约（ab_*）：旧前缀过渡转发，见 bridge/common/aurabridge.h ----

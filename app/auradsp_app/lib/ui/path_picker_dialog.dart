@@ -14,6 +14,7 @@ import '../core/selection/resource_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/design.dart';
+import '../core/error_sink.dart';
 import '../platform/adapters.dart';
 import '../core/theme.dart';
 import '../core/ui_helpers.dart';
@@ -36,6 +37,11 @@ class AuraPathPickerDialog extends StatefulWidget {
   /// 保留手输/粘贴绝对路径这一可用入口。
   final bool showNativeBrowse;
 
+  /// 可选异步确认：返回 null 表示成功（关闭弹窗并返回路径），返回字符串
+  /// 表示失败原因（弹窗保持打开、显示错误）。加载期间弹窗固定：不能点
+  /// 背景/返回/取消/浏览关闭，确认按钮显示转圈。
+  final Future<String?> Function(String path)? onConfirm;
+
   const AuraPathPickerDialog({
     super.key,
     required this.title,
@@ -46,6 +52,7 @@ class AuraPathPickerDialog extends StatefulWidget {
     this.memorySlot,
     this.confirmLabel,
     this.showNativeBrowse = true,
+    this.onConfirm,
   });
 
   /// 静态辅助方法：显示弹窗并返回有效路径（用户取消或关闭返回 null）
@@ -59,6 +66,7 @@ class AuraPathPickerDialog extends StatefulWidget {
     String? memorySlot,
     String? confirmLabel,
     bool showNativeBrowse = true,
+    Future<String?> Function(String path)? onConfirm,
   }) {
     return showDialog<String>(
       context: context,
@@ -72,6 +80,7 @@ class AuraPathPickerDialog extends StatefulWidget {
         memorySlot: memorySlot,
         confirmLabel: confirmLabel,
         showNativeBrowse: showNativeBrowse,
+        onConfirm: onConfirm,
       ),
     );
   }
@@ -84,6 +93,7 @@ class _AuraPathPickerDialogState extends State<AuraPathPickerDialog> {
   late final TextEditingController _controller;
   String? _errorText;
   bool _browsing = false;
+  bool _submitting = false;
 
   /// 空扩展名表按「不过滤」处理（APP3-26：旧实现 .first 崩溃）。
   List<String>? get _extensions {
@@ -109,7 +119,7 @@ class _AuraPathPickerDialogState extends State<AuraPathPickerDialog> {
   }
 
   Future<void> _openNativePicker() async {
-    if (_browsing) return; // 单飞：重复点击不并发开选择器
+    if (_browsing || _submitting) return; // 单飞：重复点击不并发开选择器
     setState(() => _browsing = true);
     try {
       final l = l10nOf(context);
@@ -144,7 +154,8 @@ class _AuraPathPickerDialogState extends State<AuraPathPickerDialog> {
     }
   }
 
-  void _submit() {
+  Future<void> _submit() async {
+    if (_submitting || _browsing) return;
     final l = l10nOf(context);
     final path = _controller.text.trim();
     if (path.isEmpty) {
@@ -159,6 +170,34 @@ class _AuraPathPickerDialogState extends State<AuraPathPickerDialog> {
     );
     if (issue != ResourceIssue.ok) {
       setState(() => _errorText = _messageFor(issue));
+      return;
+    }
+
+    final onConfirm = widget.onConfirm;
+    if (onConfirm != null) {
+      setState(() {
+        _submitting = true;
+        _errorText = null;
+      });
+      String? error;
+      try {
+        error = await onConfirm(path);
+      } catch (e, st) {
+        swallow(e, st);
+        error = l.lpFileImportFailed;
+      }
+      if (!mounted) return;
+      if (error != null) {
+        setState(() {
+          _submitting = false;
+          _errorText = error;
+        });
+        return;
+      }
+      if (widget.memorySlot != null) {
+        _picker.remember(widget.memorySlot!, path, mode: widget.mode);
+      }
+      Navigator.of(context).pop(path);
       return;
     }
 
@@ -191,7 +230,7 @@ class _AuraPathPickerDialogState extends State<AuraPathPickerDialog> {
             extension: _extensions?.first,
           );
 
-    return AlertDialog(
+    final dialog = AlertDialog(
       backgroundColor: p.panel,
       insetPadding: auraDialogInset(context),
       shape: RoundedRectangleBorder(
@@ -259,13 +298,16 @@ class _AuraPathPickerDialogState extends State<AuraPathPickerDialog> {
                         smartDashesType: SmartDashesType.disabled,
                         smartQuotesType: SmartQuotesType.disabled,
                     controller: _controller,
+                    enabled: !_submitting,
                     style: monoOf(p, size: 12),
                     onChanged: (_) {
                       if (_errorText != null) {
                         setState(() => _errorText = null);
                       }
                     },
-                    onSubmitted: (_) => _submit(),
+                    onSubmitted: (_) {
+                      if (!_submitting) _submit();
+                    },
                     decoration: InputDecoration(
                       hintText: defaultHint,
                       hintStyle: captionOf(p)
@@ -292,12 +334,14 @@ class _AuraPathPickerDialogState extends State<AuraPathPickerDialog> {
                           ? IconButton(
                               icon: const Icon(Icons.close_rounded, size: 15),
                               tooltip: l.pathPickerClear,
-                              onPressed: () {
-                                _controller.clear();
-                                if (_errorText != null) {
-                                  setState(() => _errorText = null);
-                                }
-                              },
+                              onPressed: _submitting
+                                  ? null
+                                  : () {
+                                      _controller.clear();
+                                      if (_errorText != null) {
+                                        setState(() => _errorText = null);
+                                      }
+                                    },
                             )
                           : null,
                     ),
@@ -369,13 +413,17 @@ class _AuraPathPickerDialogState extends State<AuraPathPickerDialog> {
                     vertical: AuraSpace.xs,
                   ),
                 ),
-                onPressed: _browsing ? null : _openNativePicker,
+                onPressed: (_browsing || _submitting)
+                    ? null
+                    : _openNativePicker,
               ),
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 TextButton(
-                  onPressed: () => Navigator.of(context).pop(),
+                  onPressed: _submitting
+                      ? null
+                      : () => Navigator.of(context).pop(),
                   child: Text(l.dlgCancel, style: labelOf(p)),
                 ),
                 const SizedBox(width: AuraSpace.xs),
@@ -389,8 +437,14 @@ class _AuraPathPickerDialogState extends State<AuraPathPickerDialog> {
                   vertical: AuraSpace.xs,
                 ),
               ),
-                  onPressed: _submit,
-                  child: Text(widget.confirmLabel ?? l.pathPickerConfirm),
+                  onPressed: (_submitting || _browsing) ? null : _submit,
+                  child: _submitting
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : Text(widget.confirmLabel ?? l.pathPickerConfirm),
                 ),
               ],
             ),
@@ -398,5 +452,6 @@ class _AuraPathPickerDialogState extends State<AuraPathPickerDialog> {
         ),
       ],
     );
+    return PopScope(canPop: !_submitting, child: dialog);
   }
 }

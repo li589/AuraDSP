@@ -407,6 +407,43 @@ void _audioControlWorkerMain(List<Object?> args) {
 
   final paramMirror = <String, ({bool isFloat, double value})>{};
   final paramStrMirror = <String, String>{};
+  // W-07：用户 HRIR profile 缓存（桥启动/切换时随 replaySession 重放到桥
+  // 引擎；清除时同步清空）。
+  Float32List? hrtfDirs;
+  Float32List? hrtfLeft;
+  Float32List? hrtfRight;
+  int hrtfCount = 0;
+  int hrtfTaps = 0;
+  int hrtfRate = 0;
+
+  void storeHrtf(Float32List dirs, Float32List left, Float32List right,
+      int count, int taps, int rate) {
+    hrtfDirs = dirs;
+    hrtfLeft = left;
+    hrtfRight = right;
+    hrtfCount = count;
+    hrtfTaps = taps;
+    hrtfRate = rate;
+  }
+
+  void clearStoredHrtf() {
+    hrtfDirs = null;
+    hrtfLeft = null;
+    hrtfRight = null;
+    hrtfCount = 0;
+    hrtfTaps = 0;
+    hrtfRate = 0;
+  }
+
+  int? applyStoredHrtfToBridge(AudioBridgeCommon bridge) {
+    final dirs = hrtfDirs;
+    final left = hrtfLeft;
+    final right = hrtfRight;
+    if (hrtfCount <= 0 || dirs == null || left == null || right == null) {
+      return null;
+    }
+    return bridge.hrtfLoad(dirs, left, right, hrtfCount, hrtfTaps, hrtfRate);
+  }
   // RV27-A-06：逐键最后应用序号（= 请求 reqId），syncMirrors 快照
   // 合并时据此跳过已被在途更新请求改写的键，防旧快照回滚新值。
   final paramSeq = <String, int>{};
@@ -719,12 +756,30 @@ void _audioControlWorkerMain(List<Object?> args) {
             );
             final err =
                 rc == 0 ? '' : lib.lastError(handle).toDartString();
+            final bridgeId = m['bridgeId'] as String?;
+            int? brc;
+            String? bridgeError;
+            if (rc == 0) {
+              storeHrtf(dirs, left, right, count, taps, rate);
+              if (bridgeId != null && bridgeId.isNotEmpty) {
+                try {
+                  final bridge = loadBridge(bridgeId);
+                  brc = bridge.hrtfLoad(
+                      dirs, left, right, count, taps, rate);
+                } catch (e) {
+                  bridgeError = '$e';
+                }
+              }
+            }
             reply.send({
               'reqId': reqId,
               'rc': rc,
               'count': count,
               'taps': taps,
               'error': err,
+              'bridgeId': bridgeId,
+              'brc': brc,
+              'bridgeError': bridgeError,
             });
           } finally {
             malloc.free(dirsPtr);
@@ -735,12 +790,27 @@ void _audioControlWorkerMain(List<Object?> args) {
       } else if (op == 'hrtfClear') {
         final rc = lib.hrtfClear(handle);
         final err = rc == 0 ? '' : lib.lastError(handle).toDartString();
+        if (rc == 0) clearStoredHrtf();
+        final bridgeId = m['bridgeId'] as String?;
+        int? brc;
+        String? bridgeError;
+        if (rc == 0 && bridgeId != null && bridgeId.isNotEmpty) {
+          try {
+            final bridge = loadBridge(bridgeId);
+            brc = bridge.hrtfClear();
+          } catch (e) {
+            bridgeError = '$e';
+          }
+        }
         reply.send({
           'reqId': reqId,
           'rc': rc,
           'count': 0,
           'taps': 0,
           'error': err,
+          'bridgeId': bridgeId,
+          'brc': brc,
+          'bridgeError': bridgeError,
         });
       } else if (op == 'streamBoundary') {
         lib.streamBoundary?.call(handle);
@@ -1157,6 +1227,28 @@ void _audioControlWorkerMain(List<Object?> args) {
         }
         try {
           final bridge = loadBridge(bridgeId);
+          final rawHrtf = m['hrtf'];
+          if (rawHrtf is Map) {
+            final d = rawHrtf['dirs'];
+            final l = rawHrtf['left'];
+            final r = rawHrtf['right'];
+            final c = (rawHrtf['count'] as num?)?.toInt() ?? 0;
+            final t = (rawHrtf['taps'] as num?)?.toInt() ?? 0;
+            final sr = (rawHrtf['rate'] as num?)?.toInt() ?? 0;
+            if (d is Float32List &&
+                l is Float32List &&
+                r is Float32List &&
+                hrtfPayloadShapeError(
+                      dirs: d,
+                      left: l,
+                      right: r,
+                      count: c,
+                      taps: t,
+                    ) ==
+                    null) {
+              storeHrtf(d, l, r, c, t, sr);
+            }
+          }
           replayBridgeSession(
             bridge,
             bridgeId: bridgeId,
@@ -1166,7 +1258,18 @@ void _audioControlWorkerMain(List<Object?> args) {
             capabilityCh: (m['capabilityCh'] as num?)?.toInt() ?? 8,
             skipStringIds: skip,
           );
-          reply.send({'reqId': reqId, 'rc': Status.ok});
+          // W-07：桥引擎是新建句柄，HRIR profile 必须随会话重放。
+          int? hrtfRc;
+          try {
+            hrtfRc = applyStoredHrtfToBridge(bridge);
+          } catch (e) {
+            hrtfRc = -3;
+          }
+          reply.send({
+            'reqId': reqId,
+            'rc': Status.ok,
+            'hrtfRc': ?hrtfRc,
+          });
         } catch (e) {
           reply.send({'reqId': reqId, 'rc': Status.eState, 'msg': '$e'});
         }

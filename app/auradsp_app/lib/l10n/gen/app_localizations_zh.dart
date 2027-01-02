@@ -1198,6 +1198,19 @@ class AppLocalizationsZh extends AppLocalizations {
   String get testDebugMode => '调试模式（需重启）';
 
   @override
+  String get testDebugA07Generate => '生成 A-07 无效参数预设';
+
+  @override
+  String get testDebugA07Hint =>
+      'A-07 重放失败测试：预设内含非法 arbmag 曲线；加载后在预设面板应用，再切换一次 Root 总开关触发 RESET（或换采样率），采样率卡应显示「部分参数未恢复」。在任意响应均衡里清除曲线后再 RESET 可恢复。';
+
+  @override
+  String get testDebugA07Generated => '已生成 A-07 测试预设：请在预设面板的用户分组加载它。';
+
+  @override
+  String get testDebugA07Failed => '生成 A-07 预设失败';
+
+  @override
   String get testAsioHint =>
       '只要输入或输出有一端是 ASIO，这里的测试信号就用不了（ASIO 不接受软件注入）。请用外部信号源。';
 
@@ -1610,8 +1623,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get linuxAlsaDeviceUnset => 'default（未指定）';
 
   @override
+  String get linuxAlsaCapDeviceDefault => 'hw:Loopback（默认）';
+
+  @override
   String get linuxAlsaExpertHint =>
-      '专家模式：直接连 ALSA 设备，延迟比 PulseAudio 低；换后端或设备后引擎会自动重启。输出设备留空 = 用 ALSA 的 default：如果装了 alsa-plugins-pulse，default 会绕回 PulseAudio，低延迟就没了，想真直连请填 hw:N。PipeWire 系统上 hw: 设备可能被会话管理器占用而打不开，失败原因会写在状态里。';
+      '专家模式：直接连 ALSA 设备，延迟比 PulseAudio 低；换后端或设备后引擎会自动重启。设备可直接从上方下拉选择，也可点「编辑」手填。输出设备留空 = 用 ALSA 的 default：如果装了 alsa-plugins-pulse，default 会绕回 PulseAudio，低延迟就没了，想真直连请选 hw:N。PipeWire 系统上 hw: 设备可能被会话管理器占用而打不开，失败原因会写在状态里。';
 
   @override
   String get asioDriver => 'ASIO 驱动';
@@ -2865,6 +2881,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get spatialHrtfLocalOnly => 'HRIR 导入仅支持本地引擎模式（System APO 请切回本地引擎）';
 
   @override
+  String get spatialHrtfRootFailed => 'Root 模式 HRIR 下发失败（HAL 未接受该 profile）';
+
+  @override
   String spatialHrtfShapeError(String detail) {
     return 'HRIR 数据形状不符，已拒收：$detail';
   }
@@ -3552,6 +3571,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get lpFileImportFailed => '脚本导入失败：文件无法读取或不是有效文本';
+
+  @override
+  String get lpFileImportTimeout => '脚本导入超时（10 秒），已取消加载，原编辑器内容未改动';
 
   @override
   String get chainVstTitle => '第三方插件挂载顺序';
@@ -4505,6 +4527,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get noticeModeShizukuMissing => 'Shizuku 未就绪，Shizuku 模式不可用';
+
+  @override
+  String get noticeRootFileStageFailed => '无法把文件送入 Root 引擎（请确认 Root 授权后重试）';
 
   @override
   String get noticeRootEffectDenied => '系统拒绝了效果挂载请求，保持原声';

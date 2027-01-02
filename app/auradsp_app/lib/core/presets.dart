@@ -78,6 +78,13 @@ class AuraPreset {
 }
 
 abstract final class PresetLibrary {
+  /// A-07（AND-17）：调试卡生成的无效果器参数预设名与非法曲线值。
+  /// 该曲线含 nan token，引擎 set_arbmag_string 会以 E_PARAM 拒绝；HAL 把
+  /// 它记入拒绝账目，RESET/换率重放时计入 replayFailed 并发布
+  /// degraded(replay_failed)。用户可在任意响应均衡里清除曲线后恢复。
+  static const String invalidParamTestPresetName = 'A-07 invalid-param preset';
+  static const String invalidParamTestCurve = 'GraphicEQ: 20 0; 1000 nan; 20000 0';
+
   static String get baseDir =>
       '${ConfigManager.dataDir}${Platform.pathSeparator}presets';
   static String get factoryDir =>

@@ -2275,6 +2275,30 @@ abstract class AppLocalizations {
   /// **'调试模式（需重启）'**
   String get testDebugMode;
 
+  /// No description provided for @testDebugA07Generate.
+  ///
+  /// In zh, this message translates to:
+  /// **'生成 A-07 无效参数预设'**
+  String get testDebugA07Generate;
+
+  /// No description provided for @testDebugA07Hint.
+  ///
+  /// In zh, this message translates to:
+  /// **'A-07 重放失败测试：预设内含非法 arbmag 曲线；加载后在预设面板应用，再切换一次 Root 总开关触发 RESET（或换采样率），采样率卡应显示「部分参数未恢复」。在任意响应均衡里清除曲线后再 RESET 可恢复。'**
+  String get testDebugA07Hint;
+
+  /// No description provided for @testDebugA07Generated.
+  ///
+  /// In zh, this message translates to:
+  /// **'已生成 A-07 测试预设：请在预设面板的用户分组加载它。'**
+  String get testDebugA07Generated;
+
+  /// No description provided for @testDebugA07Failed.
+  ///
+  /// In zh, this message translates to:
+  /// **'生成 A-07 预设失败'**
+  String get testDebugA07Failed;
+
   /// No description provided for @testAsioHint.
   ///
   /// In zh, this message translates to:
@@ -3037,10 +3061,16 @@ abstract class AppLocalizations {
   /// **'default（未指定）'**
   String get linuxAlsaDeviceUnset;
 
+  /// No description provided for @linuxAlsaCapDeviceDefault.
+  ///
+  /// In zh, this message translates to:
+  /// **'hw:Loopback（默认）'**
+  String get linuxAlsaCapDeviceDefault;
+
   /// No description provided for @linuxAlsaExpertHint.
   ///
   /// In zh, this message translates to:
-  /// **'专家模式：直接连 ALSA 设备，延迟比 PulseAudio 低；换后端或设备后引擎会自动重启。输出设备留空 = 用 ALSA 的 default：如果装了 alsa-plugins-pulse，default 会绕回 PulseAudio，低延迟就没了，想真直连请填 hw:N。PipeWire 系统上 hw: 设备可能被会话管理器占用而打不开，失败原因会写在状态里。'**
+  /// **'专家模式：直接连 ALSA 设备，延迟比 PulseAudio 低；换后端或设备后引擎会自动重启。设备可直接从上方下拉选择，也可点「编辑」手填。输出设备留空 = 用 ALSA 的 default：如果装了 alsa-plugins-pulse，default 会绕回 PulseAudio，低延迟就没了，想真直连请选 hw:N。PipeWire 系统上 hw: 设备可能被会话管理器占用而打不开，失败原因会写在状态里。'**
   String get linuxAlsaExpertHint;
 
   /// No description provided for @asioDriver.
@@ -5467,6 +5497,12 @@ abstract class AppLocalizations {
   /// **'HRIR 导入仅支持本地引擎模式（System APO 请切回本地引擎）'**
   String get spatialHrtfLocalOnly;
 
+  /// No description provided for @spatialHrtfRootFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'Root 模式 HRIR 下发失败（HAL 未接受该 profile）'**
+  String get spatialHrtfRootFailed;
+
   /// HRIR 数据的数组长度与方向数/taps 不符，被拒收；detail 为机器可读的原因
   ///
   /// In zh, this message translates to:
@@ -6612,6 +6648,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'脚本导入失败：文件无法读取或不是有效文本'**
   String get lpFileImportFailed;
+
+  /// No description provided for @lpFileImportTimeout.
+  ///
+  /// In zh, this message translates to:
+  /// **'脚本导入超时（10 秒），已取消加载，原编辑器内容未改动'**
+  String get lpFileImportTimeout;
 
   /// No description provided for @chainVstTitle.
   ///
@@ -8412,6 +8454,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'Shizuku 未就绪，Shizuku 模式不可用'**
   String get noticeModeShizukuMissing;
+
+  /// No description provided for @noticeRootFileStageFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法把文件送入 Root 引擎（请确认 Root 授权后重试）'**
+  String get noticeRootFileStageFailed;
 
   /// No description provided for @noticeRootEffectDenied.
   ///

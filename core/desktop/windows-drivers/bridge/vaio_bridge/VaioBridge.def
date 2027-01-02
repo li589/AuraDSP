@@ -27,6 +27,8 @@ EXPORTS
     ab_status
     ab_set_param
     ab_set_param_str
+ab_hrtf_load
+ab_hrtf_clear
     ab_get_param
     ab_get_param_str
     ab_viz_read

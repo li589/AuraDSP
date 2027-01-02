@@ -7,6 +7,7 @@
 // （vaio_start 的输出设备子串参数）。
 import 'dart:convert';
 import 'dart:ffi';
+import 'dart:typed_data';
 import 'dart:io' show Platform;
 
 import 'package:ffi/ffi.dart';
@@ -164,6 +165,14 @@ class AuraVaioBridge implements AudioBridgeCommon {
 
   @override
   int setParamStr(String id, String text) => core.setParamStr(id, text);
+
+  @override
+  int hrtfLoad(Float32List dirs, Float32List left, Float32List right,
+          int count, int taps, int rate) =>
+      core.hrtfLoad(dirs, left, right, count, taps, rate);
+
+  @override
+  int hrtfClear() => core.hrtfClear();
 
   @override
   int? getIntParam(String id) => core.getIntParam(id);

@@ -84,6 +84,10 @@ using FnEngVizRead = int(__cdecl*)(void*, void*, int);
 // 宿主保持 nullptr 降级跳过（粘滞判定维持旧行为），绝不入必备门、
 // 不改 ABI 号。控制线程调用，引擎 RT 块首消费请求位。
 using FnEngStreamBoundary = int(__cdecl*)(void*);
+// W-07 可选导出：用户 HRIR profile（旧引擎无符号时宿主保持 nullptr 降级）。
+using FnEngHrtfLoad = int(__cdecl*)(void*, const float*, const float*,
+                                    const float*, int, int, int);
+using FnEngHrtfClear = int(__cdecl*)(void*);
 using FnEngAbi = unsigned(__cdecl*)(void);
 // [PATCHED-AuraDSP P-028 §7-2] 桥 ABI 协商：桥按编译期 viz 帧布局（1600B/帧）做内存透传，
 // 引擎 DLL 必须同 ABI 版本——TryLoadEngine 成功后用 auradsp_abi() 强校验，

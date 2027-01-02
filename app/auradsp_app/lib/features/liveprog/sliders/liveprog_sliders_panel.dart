@@ -66,11 +66,15 @@ class LiveprogSlidersPanel extends StatefulWidget {
   /// 与立体声脚本滑块完全独立；输入/输出通道页签与目标无关。
   final bool mcTarget;
 
+  /// 脚本滑块开始/结束拖动（大脚本拖动期间编辑器延后同步代码文本）。
+  final ValueChanged<bool>? onSliderDragChanged;
+
   const LiveprogSlidersPanel({
     super.key,
     required this.model,
     required this.activeSliders,
     this.mcTarget = false,
+    this.onSliderDragChanged,
   });
 
   @override
@@ -423,6 +427,7 @@ class _LiveprogSlidersPanelState extends State<LiveprogSlidersPanel> {
             onChanged: (v) => widget.mcTarget
                 ? m.setLiveprogMcSliderVal(meta.index, v, meta: meta)
                 : m.setLiveprogSliderVal(meta.index, v, meta: meta),
+            onDragChanged: widget.onSliderDragChanged,
           ),
       ],
     );
@@ -760,12 +765,14 @@ class _LpSliderRow extends StatelessWidget {
   final EelSliderMeta meta;
   final double val;
   final ValueChanged<double> onChanged;
+  final ValueChanged<bool>? onDragChanged;
 
   const _LpSliderRow({
     required this.model,
     required this.meta,
     required this.val,
     required this.onChanged,
+    this.onDragChanged,
   });
 
   @override
@@ -954,6 +961,8 @@ class _LpSliderRow extends StatelessWidget {
               min: minVal,
               max: maxVal,
               divisions: divisions,
+              onChangeStart: (_) => onDragChanged?.call(true),
+              onChangeEnd: (_) => onDragChanged?.call(false),
               onChanged: (raw) {
                 onChanged(
                   snapSliderValue(

@@ -7,6 +7,7 @@
 // （驱动清单 detect 形状 + start 的宿主参数映射）。
 import 'dart:convert';
 import 'dart:ffi';
+import 'dart:typed_data';
 import 'dart:io' show Platform;
 
 import '../platform/platform_profile.dart';
@@ -133,6 +134,14 @@ class AuraAsioBridge implements AudioBridgeCommon {
 
   @override
   int setParamStr(String id, String text) => core.setParamStr(id, text);
+
+  @override
+  int hrtfLoad(Float32List dirs, Float32List left, Float32List right,
+          int count, int taps, int rate) =>
+      core.hrtfLoad(dirs, left, right, count, taps, rate);
+
+  @override
+  int hrtfClear() => core.hrtfClear();
 
   @override
   int? getIntParam(String id) => core.getIntParam(id);

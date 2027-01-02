@@ -48,6 +48,9 @@ class AlsaAudioIn {
       requestedRate: rate,
       wantPeriod: 256,
       formatPreference: const [alsaFormatFloatLe, alsaFormatS16Le],
+      // 8 periods（2048 帧）采集缓冲：read 一次取 1024 帧，剩下一半吸收
+      // 处理/输出阻塞造成的调度抖动，避免采集侧 EPIPE 溢出丢块（L-04）。
+      bufferPeriods: 8,
     );
     _pcm = neg.pcm;
     _format = neg.format;

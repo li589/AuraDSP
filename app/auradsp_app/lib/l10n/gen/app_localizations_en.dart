@@ -1287,6 +1287,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String get testDebugMode => 'Debug Mode (restart required)';
 
   @override
+  String get testDebugA07Generate => 'Generate A-07 invalid-param preset';
+
+  @override
+  String get testDebugA07Hint =>
+      'A-07 replay-failure test: the preset carries an invalid arbmag curve. Load it from the preset sheet, then toggle the Root master switch once to trigger RESET (or change the sample rate); the sample-rate card should show \"some parameters were not restored\". Clear the curve in Arbitrary Response EQ and trigger RESET again to recover.';
+
+  @override
+  String get testDebugA07Generated =>
+      'Generated \"A-07 invalid-param preset\": load it from the User group in the preset sheet.';
+
+  @override
+  String get testDebugA07Failed => 'Failed to generate the A-07 preset';
+
+  @override
   String get testAsioHint =>
       'If either side is ASIO, the test signals here won\'t work (ASIO doesn\'t accept software-injected audio). Use an external source instead.';
 
@@ -1711,8 +1725,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get linuxAlsaDeviceUnset => 'default (unset)';
 
   @override
+  String get linuxAlsaCapDeviceDefault => 'hw:Loopback (default)';
+
+  @override
   String get linuxAlsaExpertHint =>
-      'Expert mode: talks to the ALSA device directly, with lower latency than PulseAudio; changing the backend or device restarts the engine. Leaving the output device blank uses ALSA\'s default — if alsa-plugins-pulse is installed, default loops back through PulseAudio and the low latency is gone, so enter hw:N for a true direct connection. On PipeWire systems an hw: device may be held by the session manager and fail to open; the reason shows in the status.';
+      'Expert mode: talks to the ALSA device directly, with lower latency than PulseAudio; changing the backend or device restarts the engine. Pick a device right from the dropdown above, or tap Edit to type a custom name. Leaving the output device blank uses ALSA\'s default — if alsa-plugins-pulse is installed, default loops back through PulseAudio and the low latency is gone, so pick hw:N for a true direct connection. On PipeWire systems an hw: device may be held by the session manager and fail to open; the reason shows in the status.';
 
   @override
   String get asioDriver => 'ASIO Driver';
@@ -3027,6 +3044,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'HRIR import is only available in local engine mode (switch System APO back to the local engine)';
 
   @override
+  String get spatialHrtfRootFailed =>
+      'Failed to apply the HRIR profile in Root mode (HAL rejected the profile)';
+
+  @override
   String spatialHrtfShapeError(String detail) {
     return 'HRIR payload has an unexpected shape and was rejected: $detail';
   }
@@ -3734,6 +3755,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get lpFileImportFailed =>
       'Script import failed: the file is unreadable or not valid text';
+
+  @override
+  String get lpFileImportTimeout =>
+      'Script import timed out after 10 seconds; loading was cancelled and the editor content is unchanged';
 
   @override
   String get chainVstTitle =>
@@ -4750,6 +4775,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get noticeModeShizukuMissing =>
       'Shizuku isn\'t ready — Shizuku mode unavailable';
+
+  @override
+  String get noticeRootFileStageFailed =>
+      'Could not stage the file for the Root engine (check root access and retry)';
 
   @override
   String get noticeRootEffectDenied =>

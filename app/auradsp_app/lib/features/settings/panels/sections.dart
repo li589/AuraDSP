@@ -273,20 +273,13 @@ class _LinuxIoPanel extends StatelessWidget {
             ],
           )
         else
-          Row(
-            children: [
-              Expanded(
-                child: _InfoRow(
-                  l.linuxAlsaOutDevice,
-                  alsaDevice.isEmpty ? l.linuxAlsaDeviceUnset : alsaDevice,
-                ),
-              ),
-              AuraChip(
-                l.linuxAlsaDeviceEdit,
-                icon: Icons.edit_rounded,
-                onTap: () => _editAlsaDevice(context),
-              ),
-            ],
+          _AlsaDeviceRow(
+            model: model,
+            label: l.linuxAlsaOutDevice,
+            value: alsaDevice,
+            capture: false,
+            unsetLabel: l.linuxAlsaDeviceUnset,
+            onEdit: () => _editAlsaDevice(context),
           ),
         if (!alsa &&
             model.config.linuxOutputSink.isNotEmpty &&
@@ -342,20 +335,13 @@ class _LinuxIoPanel extends StatelessWidget {
           style: captionOf(p, color: p.textDim).copyWith(fontSize: 11),
         ),
         if (alsa)
-          Row(
-            children: [
-              Expanded(
-                child: _InfoRow(
-                  l.linuxAlsaCapDevice,
-                  capDevice.isEmpty ? l.linuxAlsaDeviceUnset : capDevice,
-                ),
-              ),
-              AuraChip(
-                l.linuxAlsaDeviceEdit,
-                icon: Icons.edit_rounded,
-                onTap: () => _editAlsaCaptureDevice(context),
-              ),
-            ],
+          _AlsaDeviceRow(
+            model: model,
+            label: l.linuxAlsaCapDevice,
+            value: capDevice,
+            capture: true,
+            unsetLabel: l.linuxAlsaCapDeviceDefault,
+            onEdit: () => _editAlsaCaptureDevice(context),
           ),
         _InfoRow(
           l.linuxCaptureSource,
@@ -377,6 +363,7 @@ class _LinuxIoPanel extends StatelessWidget {
     title: l10nOf(context).linuxAlsaOutDevice,
     initial: model.config.alsaOutputDevice,
     capture: false,
+    unsetLabel: l10nOf(context).linuxAlsaDeviceUnset,
     hintText: 'hw:0,0 / plughw:1,0 / default',
     onSave: model.setAlsaOutputDevice,
   );
@@ -387,6 +374,7 @@ class _LinuxIoPanel extends StatelessWidget {
         title: l10nOf(context).linuxAlsaCapDevice,
         initial: model.config.alsaCaptureDevice,
         capture: true,
+        unsetLabel: l10nOf(context).linuxAlsaCapDeviceDefault,
         hintText: 'hw:Loopback / plughw:2,0 / default',
         onSave: model.setAlsaCaptureDevice,
       );
@@ -399,6 +387,7 @@ class _LinuxIoPanel extends StatelessWidget {
     required String title,
     required String initial,
     required bool capture,
+    required String unsetLabel,
     required String hintText,
     required ValueChanged<String> onSave,
   }) async {
@@ -422,14 +411,19 @@ class _LinuxIoPanel extends StatelessWidget {
                     // RV27-A-13：下拉字体统一走 labelOf/monoOf（品牌
                     // 字体 + CJK 回退），菜单路由下不再靠 ambient 兜底。
                     style: monoOf(p, size: 12),
-                  value: enumerated.contains(controller.text)
+                  value: controller.text.isEmpty ||
+                          enumerated.contains(controller.text)
                       ? controller.text
                       : null,
                   hint: Text(
-                    l.linuxAlsaDeviceUnset,
+                    unsetLabel,
                     style: labelOf(p, size: 12, color: p.textDim),
                   ),
                   items: [
+                    DropdownMenuItem<String>(
+                      value: '',
+                      child: Text(unsetLabel, style: labelOf(p, size: 12)),
+                    ),
                     for (final n in enumerated)
                       DropdownMenuItem<String>(
                         value: n,
@@ -466,6 +460,116 @@ class _LinuxIoPanel extends StatelessWidget {
     );
     WidgetsBinding.instance.addPostFrameCallback((_) => controller.dispose());
     if (result != null) onSave(result);
+  }
+}
+
+/// ALSA 设备行（L-05 易用性）：卡片内直接下拉选已枚举设备，无需先点
+/// 编辑再手打设备名；「编辑」保留手填自定义名。枚举结果在 State 缓存，
+/// 避免设置页高频重建时反复走 libasound hint 枚举。
+class _AlsaDeviceRow extends StatefulWidget {
+  final AppModel model;
+  final String label;
+  final String value;
+  final bool capture;
+  final String unsetLabel;
+  final VoidCallback onEdit;
+
+  const _AlsaDeviceRow({
+    required this.model,
+    required this.label,
+    required this.value,
+    required this.capture,
+    required this.unsetLabel,
+    required this.onEdit,
+  });
+
+  @override
+  State<_AlsaDeviceRow> createState() => _AlsaDeviceRowState();
+}
+
+class _AlsaDeviceRowState extends State<_AlsaDeviceRow> {
+  List<String> _devices = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _devices = widget.model.listAlsaDevices(capture: widget.capture);
+  }
+
+  @override
+  void didUpdateWidget(covariant _AlsaDeviceRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.capture != widget.capture) {
+      _devices = widget.model.listAlsaDevices(capture: widget.capture);
+    }
+  }
+
+  void _save(String v) {
+    if (widget.capture) {
+      widget.model.setAlsaCaptureDevice(v);
+    } else {
+      widget.model.setAlsaOutputDevice(v);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = l10nOf(context);
+    final p = paletteOf(context);
+    final custom = widget.value.trim();
+    return Row(
+      children: [
+        SizedBox(
+          width: context.isCompactWidth ? 72 : 104,
+          child: Text(
+            widget.label,
+            style: labelOf(p, size: 12, color: p.textDim),
+          ),
+        ),
+        Expanded(
+          child: AuraDropdown<String>(
+            value: custom,
+            items: [
+              DropdownMenuItem<String>(
+                value: '',
+                child: Text(
+                  widget.unsetLabel,
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ),
+              if (custom.isNotEmpty && !_devices.contains(custom))
+                DropdownMenuItem<String>(
+                  value: custom,
+                  child: Text(
+                    custom,
+                    style: const TextStyle(fontSize: 12),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              for (final n in _devices)
+                DropdownMenuItem<String>(
+                  value: n,
+                  child: Text(
+                    n,
+                    style: const TextStyle(fontSize: 12),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+            hint: widget.unsetLabel,
+            onChanged: (v) {
+              if (v != null) _save(v);
+            },
+          ),
+        ),
+        const SizedBox(width: AuraSpace.xs),
+        AuraChip(
+          l.linuxAlsaDeviceEdit,
+          icon: Icons.edit_rounded,
+          onTap: widget.onEdit,
+        ),
+      ],
+    );
   }
 }
 

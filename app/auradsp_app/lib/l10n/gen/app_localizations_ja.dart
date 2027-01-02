@@ -1218,6 +1218,20 @@ class AppLocalizationsJa extends AppLocalizations {
   String get testDebugMode => 'デバッグモード（再起動が必要）';
 
   @override
+  String get testDebugA07Generate => 'A-07 無効パラメータープリセットを生成';
+
+  @override
+  String get testDebugA07Hint =>
+      'A-07 リプレイ失敗テスト：プリセットに不正な arbmag カーブが含まれます。プリセットパネルから読み込み、Root マスタースイッチを一度切り替えて RESET（またはサンプルレート変更）を実行すると、サンプルレートカードに「一部のパラメータが復元されませんでした」が表示されます。任意応答 EQ でカーブをクリアして再度 RESET すると復旧します。';
+
+  @override
+  String get testDebugA07Generated =>
+      'A-07 テストプリセットを生成しました：プリセットパネルのユーザーグループから読み込んでください。';
+
+  @override
+  String get testDebugA07Failed => 'A-07 プリセットの生成に失敗しました';
+
+  @override
   String get testAsioHint =>
       '入力または出力のいずれかが ASIO の場合、テスト信号（波形・ファイル）は無効です：ASIO 経路はソフトウェア注入を受け付けません。外部ソースをご利用ください。';
 
@@ -1639,8 +1653,11 @@ class AppLocalizationsJa extends AppLocalizations {
   String get linuxAlsaDeviceUnset => 'default（未指定）';
 
   @override
+  String get linuxAlsaCapDeviceDefault => 'hw:Loopback（既定）';
+
+  @override
   String get linuxAlsaExpertHint =>
-      'エキスパートモードは ALSA デバイスへ直接接続し（period 256 フレーム）、PulseAudio より低遅延です。バックエンド/デバイス変更後はオーディオエンジンが自動再起動します。出力デバイスを空欄にすると ALSA の default を使います。alsa-plugins-pulse が導入されている場合、default は PulseAudio 経由になり低遅延が失われるため、真の直接接続には hw:N を指定してください。PipeWire 環境では hw: デバイスがセッションマネージャに占有され開けない場合があり、失敗理由はステータスに表示されます。';
+      'エキスパートモードは ALSA デバイスへ直接接続し（period 256 フレーム）、PulseAudio より低遅延です。バックエンド/デバイス変更後はオーディオエンジンが自動再起動します。デバイスは上のドロップダウンから直接選べるほか、「編集」でカスタム名も入力できます。出力デバイスを空欄にすると ALSA の default を使います。alsa-plugins-pulse が導入されている場合、default は PulseAudio 経由になり低遅延が失われるため、真の直接接続には hw:N を指定してください。PipeWire 環境では hw: デバイスがセッションマネージャに占有され開けない場合があり、失敗理由はステータスに表示されます。';
 
   @override
   String get asioDriver => 'ASIO ドライバー';
@@ -2905,6 +2922,10 @@ class AppLocalizationsJa extends AppLocalizations {
       'HRIR のインポートはローカルエンジンモードのみ対応です（System APO はローカルエンジンに切り替えてください）';
 
   @override
+  String get spatialHrtfRootFailed =>
+      'Root モードで HRIR プロファイルを適用できませんでした（HAL が拒否）';
+
+  @override
   String spatialHrtfShapeError(String detail) {
     return 'HRIR データの形状が一致しないため拒否しました: $detail';
   }
@@ -3596,6 +3617,10 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get lpFileImportFailed => 'スクリプトの読み込みに失敗しました（ファイルが読めないか無効なテキストです）';
+
+  @override
+  String get lpFileImportTimeout =>
+      'スクリプトの読み込みが10秒でタイムアウトしました。読み込みを中止し、エディターの内容は変更していません';
 
   @override
   String get chainVstTitle => 'サードパーティVST / CLAPプラグインスロットとステージ順序';
@@ -4571,6 +4596,10 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get noticeModeShizukuMissing => 'Shizukuの準備ができていません。Shizukuモードは使えません';
+
+  @override
+  String get noticeRootFileStageFailed =>
+      'Root エンジンへファイルを渡せませんでした（root 権限を確認して再試行してください）';
 
   @override
   String get noticeRootEffectDenied => 'システムがエフェクト装着を拒否しました。元の音声のままです';

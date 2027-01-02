@@ -54,6 +54,16 @@ void main() {
       );
     });
 
+    test('Android extracted resource pack path', () {
+      expect(
+        MilkdropPreset.builtinRelTail(
+          '/data/user/0/com.auradsp.app/files/auradsp_resources/milkdrop/'
+          '01_flow/deep_currents.milk',
+        ),
+        '01_flow/deep_currents.milk',
+      );
+    });
+
     test('windows separators are normalized', () {
       expect(
         MilkdropPreset.builtinRelTail(
@@ -134,6 +144,29 @@ void main() {
       expect(
         MilkdropPreset.resolveFilePath(r'builtin:01_flow\deep_currents.milk'),
         join(tmp.path, '01_flow/deep_currents.milk'),
+      );
+    });
+
+    test('Android extracted root matches staged builtin ref', () {
+      const staged =
+          '/data/user/10/com.other/files/auradsp_resources/milkdrop/'
+          '01_flow/deep_currents.milk';
+      final scanned = MilkdropPreset(
+        name: 'deep_currents',
+        filePath:
+            '/data/user/0/com.auradsp.app/files/auradsp_resources/milkdrop/'
+            '01_flow/deep_currents.milk',
+        category: '01_flow',
+        isBuiltin: true,
+      );
+      expect(
+        scanned.matchesReference('builtin:01_flow/deep_currents.milk'),
+        isTrue,
+      );
+      expect(scanned.matchesReference(staged), isTrue);
+      expect(
+        scanned.matchesReference('builtin:01_flow/other.milk'),
+        isFalse,
       );
     });
 

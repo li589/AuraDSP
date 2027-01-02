@@ -261,6 +261,31 @@ class HrtfProfile {
     return fixed;
   }
 
+  /// A-04/A-05：Root 模式 HAL 命名参数 `spatial.hrtf.profile` 载荷。
+  /// 3×int32 LE(count,taps,sampleRate) + dirs + left + right（float32 LE）。
+  Uint8List toRootPayload() {
+    final out = Uint8List(12 + dirs.lengthInBytes +
+        left.lengthInBytes + right.lengthInBytes);
+    final bd = ByteData.sublistView(out);
+    bd.setInt32(0, count, Endian.little);
+    bd.setInt32(4, taps, Endian.little);
+    bd.setInt32(8, sampleRate, Endian.little);
+    var off = 12;
+    for (final v in dirs) {
+      bd.setFloat32(off, v, Endian.little);
+      off += 4;
+    }
+    for (final v in left) {
+      bd.setFloat32(off, v, Endian.little);
+      off += 4;
+    }
+    for (final v in right) {
+      bd.setFloat32(off, v, Endian.little);
+      off += 4;
+    }
+    return out;
+  }
+
   static HrtfProfile fromBytes(Uint8List bytes) {
     if (bytes.length < 20) throw const HrtfProfileException('HRIR 文件过短', code: 'fileTooShort');
     if (bytes.length > maxSerializedBytes) {

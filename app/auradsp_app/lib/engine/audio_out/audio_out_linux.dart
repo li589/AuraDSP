@@ -84,9 +84,11 @@ class _PulseLib {
 /* ---------------- 实现 ---------------- */
 
 class PulseAudioOut implements AudioOut {
-  /// 目标缓冲帧数（tlength）：2048 帧 @48k ≈ 43ms。与 WASAPI 的 20ms
-  /// 相比偏大，是 simple API 阻塞写模型的稳妥值；低延迟调优留 S5。
-  static const int targetBufferFrames = 2048;
+  /// 目标缓冲帧数（tlength）：4096 帧 @48k ≈ 85ms。simple API 的阻塞写
+  /// 由采集块（maxBlock=1024 ≈ 21ms）驱动，缓冲需覆盖采集读取 + 服务端
+  /// 调度抖动；2048（43ms）在真机负载下会周期性欠载成断续（L-04），
+  /// 4096 给足两个采集块余量。
+  static const int targetBufferFrames = 4096;
 
   _PulseLib? _lib;
   Pointer<Void> _stream = nullptr;
