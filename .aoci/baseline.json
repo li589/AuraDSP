@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-21T02:23:05Z",
-  "updated_at": "2027-01-01T10:14:19Z",
+  "updated_at": "2027-01-02T13:20:37Z",
   "files": {
     ".ai/README.md": {
       "role": "index",
@@ -305,9 +305,9 @@
     },
     ".ai/rules/ui_design_spec.md": {
       "role": "index",
-      "sha256": "14f0cfdb99a3154808fa14c9524b97c9de63a82c1f800898fc03109722620b25",
-      "size": 12494,
-      "normalized_sha256": "3c7fe790a3a555b810d0af736fad703d9245ca00fd2081fda72d8dec96f3e409"
+      "sha256": "e8ed618bfefe8877d2e8c119657ee9738ee919fd6dde788c81f4d9a5a546fcc4",
+      "size": 13695,
+      "normalized_sha256": "a8a74c34d79144b50bb8048c002f1dd88589a0bda32c5ac4f71a8dffe1169696"
     },
     ".gitattributes": {
       "role": "index",
@@ -359,9 +359,9 @@
     },
     "AGENT.md": {
       "role": "index",
-      "sha256": "b46c28bb5cf45caa572377c8af8e600338419e5090ed08e098864bd5a2fc42f4",
-      "size": 48933,
-      "normalized_sha256": "b46c28bb5cf45caa572377c8af8e600338419e5090ed08e098864bd5a2fc42f4"
+      "sha256": "82d740bfce62531ea3b54e23de564b142c8897b39d2c7ac541acdcc1264b5c2f",
+      "size": 48943,
+      "normalized_sha256": "82d740bfce62531ea3b54e23de564b142c8897b39d2c7ac541acdcc1264b5c2f"
     },
     "AGENTS.md": {
       "role": "index",
@@ -395,15 +395,15 @@
     },
     "README.md": {
       "role": "index",
-      "sha256": "08cd7250d0f448f854051c741b84a57de9cf9a353b6031ee574f3ef739031101",
-      "size": 26045,
-      "normalized_sha256": "08cd7250d0f448f854051c741b84a57de9cf9a353b6031ee574f3ef739031101"
+      "sha256": "11b036a5bb9a26d08f7bfe4f44d8756941f02cdba402759608526959047ca923",
+      "size": 26293,
+      "normalized_sha256": "11b036a5bb9a26d08f7bfe4f44d8756941f02cdba402759608526959047ca923"
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "ed73eb80f528cdbbd4eda335782cf597adb629052c2f996e00d98e1a40e2df69",
-      "size": 1298110,
-      "normalized_sha256": "ed73eb80f528cdbbd4eda335782cf597adb629052c2f996e00d98e1a40e2df69"
+      "sha256": "66d88bde1fea7708b96ebeb7943120a4dbe29e60f4b2a336c4e03c8099e8d926",
+      "size": 1297440,
+      "normalized_sha256": "66d88bde1fea7708b96ebeb7943120a4dbe29e60f4b2a336c4e03c8099e8d926"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -467,9 +467,9 @@
     },
     "app/auradsp_app/android/app/src/main/AndroidManifest.xml": {
       "role": "index",
-      "sha256": "fa42d7a5d46aee370509cd6244fbac82c3d18afb1785540566f9675e9546415c",
-      "size": 5930,
-      "normalized_sha256": "ac855c47e8ca820cec6dcdddd20c3a2bcab4948ba268e983b2c50708fb3e9511"
+      "sha256": "ee35ea9a509f04ea7623539b795594f87a9ca05aec8d551eec5587d07a3e0f16",
+      "size": 6488,
+      "normalized_sha256": "ee35ea9a509f04ea7623539b795594f87a9ca05aec8d551eec5587d07a3e0f16"
     },
     "app/auradsp_app/android/app/src/main/assets/resources/auradsp-addon-headphone-ddc.zip": {
       "role": "index",
@@ -485,6 +485,12 @@
       "role": "index",
       "sha256": "021865b01d40d5f73fccf629c4eec527692a1eec25b2555286a845ce57a825aa",
       "size": 23516
+    },
+    "app/auradsp_app/android/app/src/main/kotlin/com/auradsp/app/AppIconBridge.kt": {
+      "role": "index",
+      "sha256": "656923e6bfad9714aac69d8395ad0bda809b392136310b1207fddc5a6ebf2055",
+      "size": 2757,
+      "normalized_sha256": "656923e6bfad9714aac69d8395ad0bda809b392136310b1207fddc5a6ebf2055"
     },
     "app/auradsp_app/android/app/src/main/kotlin/com/auradsp/app/AudioEngineBridge.kt": {
       "role": "index",
@@ -518,9 +524,9 @@
     },
     "app/auradsp_app/android/app/src/main/kotlin/com/auradsp/app/MainActivity.kt": {
       "role": "index",
-      "sha256": "560dd1d8141607a538f22f7c592d6486d23e5db93c2f4786cfb84d8e85286036",
-      "size": 34100,
-      "normalized_sha256": "560dd1d8141607a538f22f7c592d6486d23e5db93c2f4786cfb84d8e85286036"
+      "sha256": "3c76649de54e69c5c8a1556386d7fecb30e918a44fa9582f725d686efca95e0f",
+      "size": 37270,
+      "normalized_sha256": "3c76649de54e69c5c8a1556386d7fecb30e918a44fa9582f725d686efca95e0f"
     },
     "app/auradsp_app/android/app/src/main/kotlin/com/auradsp/app/MediaSessionBridge.kt": {
       "role": "index",
@@ -542,9 +548,9 @@
     },
     "app/auradsp_app/android/app/src/main/kotlin/com/auradsp/app/RootEffectBridge.kt": {
       "role": "index",
-      "sha256": "e6817a0fe3e44d81f2b323cc793f39c8b2501cf0dbcf365f992e06c5157226a2",
-      "size": 17809,
-      "normalized_sha256": "e6817a0fe3e44d81f2b323cc793f39c8b2501cf0dbcf365f992e06c5157226a2"
+      "sha256": "357575839144e479bb84bdb12e7b504d1c04c9ac41365ae3c8ab15a97f59027d",
+      "size": 22352,
+      "normalized_sha256": "357575839144e479bb84bdb12e7b504d1c04c9ac41365ae3c8ab15a97f59027d"
     },
     "app/auradsp_app/android/app/src/main/kotlin/com/auradsp/app/SafBridge.kt": {
       "role": "index",
@@ -554,21 +560,21 @@
     },
     "app/auradsp_app/android/app/src/main/kotlin/com/auradsp/app/SessionDump.kt": {
       "role": "index",
-      "sha256": "070faf3deafd025f5eef8964179acfcf4ac3c057e14e6a5072aea8d81424f988",
-      "size": 7426,
-      "normalized_sha256": "070faf3deafd025f5eef8964179acfcf4ac3c057e14e6a5072aea8d81424f988"
+      "sha256": "f1417328a8aff5b45012d02c088a8cb136d280c589b7cf6bd7fbdac8de1fdd06",
+      "size": 15078,
+      "normalized_sha256": "f1417328a8aff5b45012d02c088a8cb136d280c589b7cf6bd7fbdac8de1fdd06"
     },
     "app/auradsp_app/android/app/src/main/kotlin/com/auradsp/app/SessionMuteManager.kt": {
       "role": "index",
-      "sha256": "503405041ac2f3e81c27ca676032300b6fd8cd3ff9a49b3e4d82bc5ca41928ee",
-      "size": 14738,
-      "normalized_sha256": "503405041ac2f3e81c27ca676032300b6fd8cd3ff9a49b3e4d82bc5ca41928ee"
+      "sha256": "bcf14dcd1a3131c24b7b6bee55ab83ec0e7f70dacec82714edf9fc37c9325ab2",
+      "size": 18960,
+      "normalized_sha256": "bcf14dcd1a3131c24b7b6bee55ab83ec0e7f70dacec82714edf9fc37c9325ab2"
     },
     "app/auradsp_app/android/app/src/main/kotlin/com/auradsp/app/ShizukuBridge.kt": {
       "role": "index",
-      "sha256": "61aeb93582edf700898e160e72a5202ab5e0e4de4ff2dda7e6b1898ff98625ae",
-      "size": 4876,
-      "normalized_sha256": "61aeb93582edf700898e160e72a5202ab5e0e4de4ff2dda7e6b1898ff98625ae"
+      "sha256": "f3cbc1fc048bc108d91ef7f81032b48b9679b0937a62f707ee74c92cfe1df307",
+      "size": 5195,
+      "normalized_sha256": "f3cbc1fc048bc108d91ef7f81032b48b9679b0937a62f707ee74c92cfe1df307"
     },
     "app/auradsp_app/android/app/src/main/kotlin/com/auradsp/app/SourceOperationGeneration.kt": {
       "role": "index",
@@ -704,9 +710,9 @@
     },
     "app/auradsp_app/android/daemon/src/com/auradsp/watch/EffectCore.java": {
       "role": "index",
-      "sha256": "64a61f26cd25624becbfbae7b6e6e105f4b9196b0a06a86784e5c20e5cf4fe00",
-      "size": 17839,
-      "normalized_sha256": "64a61f26cd25624becbfbae7b6e6e105f4b9196b0a06a86784e5c20e5cf4fe00"
+      "sha256": "2bc3e5f1ff09331560ffaa499bacc611a7f38e6e9057ec088343b9869ee67e63",
+      "size": 18201,
+      "normalized_sha256": "2bc3e5f1ff09331560ffaa499bacc611a7f38e6e9057ec088343b9869ee67e63"
     },
     "app/auradsp_app/android/daemon/src/com/auradsp/watch/PackageWatch.java": {
       "role": "index",
@@ -722,9 +728,9 @@
     },
     "app/auradsp_app/android/daemon/src/com/auradsp/watch/SessionParser.java": {
       "role": "index",
-      "sha256": "3a6f81b88a6f3e320c89a5c41aa1cf1eeff4b949bd42d1c0cc729151d66222a3",
-      "size": 5252,
-      "normalized_sha256": "3a6f81b88a6f3e320c89a5c41aa1cf1eeff4b949bd42d1c0cc729151d66222a3"
+      "sha256": "41fdb6b8d82ed90d1b639fcf1c39aafdbbe2b55ef27a03cf53250cb3fc80865f",
+      "size": 8789,
+      "normalized_sha256": "41fdb6b8d82ed90d1b639fcf1c39aafdbbe2b55ef27a03cf53250cb3fc80865f"
     },
     "app/auradsp_app/android/daemon/src/com/auradsp/watch/WatchDaemon.java": {
       "role": "index",
@@ -1538,122 +1544,122 @@
     },
     "app/auradsp_app/design/logo/README.md": {
       "role": "index",
-      "sha256": "af78287355d250b4cd1d53e525472e63f3034efbb1e72d2467431473dce6786f",
-      "size": 3151,
-      "normalized_sha256": "72884bf68fe81eade3e20b2b4c59b7b700b12ce1f7e72d0c3094d6355779ce6c"
+      "sha256": "8ace128781c27c9176a4d6633686fb567a8526d845aebb92d547f9cd2ccf08f5",
+      "size": 3778,
+      "normalized_sha256": "92ce25cc9ebd8e96ab9090e4c4a9f3dfaf128ca2b9e0d854406ac094f876b8e7"
     },
-    "app/auradsp_app/design/logo/auradsp-app-icon-small.svg": {
+    "app/auradsp_app/design/logo/archive-v1/README.md": {
+      "role": "index",
+      "sha256": "6329750ac1b37c95ff2baa140cbb6c2001b79deb0e558b7e29497786316ce32c",
+      "size": 2908,
+      "normalized_sha256": "6329750ac1b37c95ff2baa140cbb6c2001b79deb0e558b7e29497786316ce32c"
+    },
+    "app/auradsp_app/design/logo/archive-v1/auradsp-app-icon-small.svg": {
       "role": "index",
       "sha256": "3bcb18bc00c8915b90c79b2fd8d7ee295b5fc0916747ab12cb37c8c74d836233",
       "size": 969,
       "normalized_sha256": "a64d19f4eb7d52f55fbdcf70d904554407964699e6a1c2ef8c7c406608ef32d3"
     },
-    "app/auradsp_app/design/logo/auradsp-app-icon.svg": {
+    "app/auradsp_app/design/logo/archive-v1/auradsp-app-icon.svg": {
       "role": "index",
       "sha256": "3f368aaba91f113f8b199463babb7797ffc7480e470ee69a0286ebaa85663ec7",
       "size": 1179,
       "normalized_sha256": "55edd35aee36b01f2a02f30f7ee7fa90c41f50e3ce97d8fd10d81ba0397e6a74"
     },
-    "app/auradsp_app/design/logo/auradsp-lockup-dark.svg": {
+    "app/auradsp_app/design/logo/archive-v1/auradsp-lockup-dark.svg": {
       "role": "index",
       "sha256": "634850a427d63de23a9884e25a460b3c9223be549e419796f3aeb2aadd8e672e",
       "size": 5103,
       "normalized_sha256": "d4e746bdf1663b49ea7bd22a69ed6056d06d7f1553b01a530ce6d8c7697788a2"
     },
-    "app/auradsp_app/design/logo/auradsp-lockup-light.svg": {
+    "app/auradsp_app/design/logo/archive-v1/auradsp-lockup-light.svg": {
       "role": "index",
       "sha256": "fa7d066774e223c2ae094e8380983c4506ce8e312e60bdd2ec94dbef4560d27b",
       "size": 5103,
       "normalized_sha256": "be5af2dce432e2f74946390f8b883300a4a93b813bd13477d50a68b31b566e54"
     },
-    "app/auradsp_app/design/logo/auradsp-mark-light.svg": {
+    "app/auradsp_app/design/logo/archive-v1/auradsp-mark-light.svg": {
       "role": "index",
       "sha256": "a3093c36a96a9e618ad4fb4b69ad8edfcd4042a811785c6f1e48b45e19ff6905",
       "size": 954,
       "normalized_sha256": "10e6beaa2a4910a35de7b1963648475ca3bed762167a0e158bb0e8c058adf773"
     },
-    "app/auradsp_app/design/logo/auradsp-mark-mono.svg": {
+    "app/auradsp_app/design/logo/archive-v1/auradsp-mark-mono.svg": {
       "role": "index",
       "sha256": "35b51223806ed04d5043c358f69bc5f7792c8620ad6a33ba2dd5aec265981c8e",
       "size": 701,
       "normalized_sha256": "45795d480724553ca4bcbbfa4f66011b88fbe96077d80052444d506544c1b129"
     },
-    "app/auradsp_app/design/logo/auradsp-mark.svg": {
+    "app/auradsp_app/design/logo/archive-v1/auradsp-mark.svg": {
       "role": "index",
       "sha256": "a16e1374b28593b16aeff191f6657c37f6b6c98d1dc8b05bff92d1694b1eae4c",
       "size": 954,
       "normalized_sha256": "938caa2a6b3a8247ca68cb91ec744d1e63cdde91ba7838e0971303e4a146f23e"
     },
-    "app/auradsp_app/design/logo/auradsp-tray-dark.svg": {
+    "app/auradsp_app/design/logo/archive-v1/auradsp-tray-dark.svg": {
       "role": "index",
       "sha256": "6cbfb9ba192a9f79d7e38a3d0b11bdcbc66d51c76d0cfa70bb0d0eb7fda5b05e",
       "size": 553,
       "normalized_sha256": "6f7afbc878f2653cecff8b44e083681ec52a631e629c9fe781e7531b90114d07"
     },
-    "app/auradsp_app/design/logo/auradsp-tray-light.svg": {
+    "app/auradsp_app/design/logo/archive-v1/auradsp-tray-light.svg": {
       "role": "index",
       "sha256": "184d99bd0152bbd1bd4d2f7d459d16797a564d4d3a45a687e520b3b0366dd320",
       "size": 553,
       "normalized_sha256": "9cd31b2a111f919ac75f31851e3b519aff2ae37568b3b3dc9df6d4a9f22e9627"
     },
-    "app/auradsp_app/design/logo/auradsp-tray.svg": {
+    "app/auradsp_app/design/logo/archive-v1/auradsp-tray.svg": {
       "role": "index",
       "sha256": "200ad9759c7d7a9d248d2df6f54c90ef7fce028760f5458b562f3b725588735e",
       "size": 812,
       "normalized_sha256": "7478b1806aa93196113cc77c412d02cb03a3b5fc794f12408aadd7483e33a9ec"
     },
-    "app/auradsp_app/design/logo/auradsp-wordmark-dark.svg": {
+    "app/auradsp_app/design/logo/archive-v1/build_assets.py": {
       "role": "index",
-      "sha256": "53093a652d82ed8c75e86eb3cd4b73bf1a273d39df2532ce80409475cfb80390",
-      "size": 4391,
-      "normalized_sha256": "06fb20b6ba3ee22960167b87bd9b56f2ed3bdb3e706f20422c5ad9b883b2de7e"
+      "sha256": "ef8ad09446c911d1f800b2544830c100cde7f0795237a51c6a40878782876cc7",
+      "size": 21508,
+      "normalized_sha256": "ef8ad09446c911d1f800b2544830c100cde7f0795237a51c6a40878782876cc7"
     },
-    "app/auradsp_app/design/logo/auradsp-wordmark-light.svg": {
+    "app/auradsp_app/design/logo/archive-v1/concept-1-aura-a.svg": {
       "role": "index",
-      "sha256": "8fb24356bfb6d80ed5c4055879b9a539d968225da90650207007a7e036147239",
-      "size": 4391,
-      "normalized_sha256": "870b9276fda5edac3f7403a120e449a038a6262d3d9cd6acf3f8da004f7caafc"
+      "sha256": "379f0563128dd2026ccc50bb0300163d004e36fb71a8b94a3ab2c1b6b6f53811",
+      "size": 780,
+      "normalized_sha256": "781839b66cc62dab44cca1d04732d299e7b9e4c5bf645568035deec78fdc6133"
+    },
+    "app/auradsp_app/design/logo/archive-v1/concept-2-ripple-source.svg": {
+      "role": "index",
+      "sha256": "824721e425e4566249b474be8ba8a6864967040ad77ef83c9e4f06f1cf390abe",
+      "size": 787,
+      "normalized_sha256": "0b571464120fa92e642a87fe7385d571d4bdaff68a5a0106706b32fda1d32724"
+    },
+    "app/auradsp_app/design/logo/archive-v1/concept-3-aura-cut.svg": {
+      "role": "index",
+      "sha256": "03ebb5779a6e9b7a9924fd15b59f1bba098d290e212b3fb11f3d24ef90dd5a58",
+      "size": 881,
+      "normalized_sha256": "019b8b5341d66e9fc1f1f7b9d0078d821796dc5aa006f7ae1c302877cf294e93"
+    },
+    "app/auradsp_app/design/logo/archive-v1/final.html": {
+      "role": "index",
+      "sha256": "665897f81baa45b87ebd7cc0a4284664c7ee3b209fd38197b70ca474d324eecc",
+      "size": 8310,
+      "normalized_sha256": "38f54ca3b08dc5ce35681e5a5779580e59ffbf41563d300f1daf2b568f2bed94"
+    },
+    "app/auradsp_app/design/logo/archive-v1/preview.html": {
+      "role": "index",
+      "sha256": "d1b43b18670300c6e222e81a053cb6a4bbdc438551d404a95de09b02361f3e1d",
+      "size": 7413,
+      "normalized_sha256": "ea84f0ce4e9e19f092c2ecefa66a08e53bbbc4364185f87ba4645b8512663187"
     },
     "app/auradsp_app/design/logo/brand-sheet.png": {
       "role": "index",
       "sha256": "ec60db9df74da83090c937f2301c88c6f4f57f5db802f4789e589449c7be10f3",
       "size": 241995
     },
-    "app/auradsp_app/design/logo/build_assets.py": {
+    "app/auradsp_app/design/logo/candidates-2027-01/README.md": {
       "role": "index",
-      "sha256": "1643d587a2c47a8729215be5b8029fe37723a0c30fc6f3368b3de3aaecfc05b1",
-      "size": 21456,
-      "normalized_sha256": "1643d587a2c47a8729215be5b8029fe37723a0c30fc6f3368b3de3aaecfc05b1"
-    },
-    "app/auradsp_app/design/logo/build_wordmark.py": {
-      "role": "index",
-      "sha256": "13f75e67e5659f4c4005815d6f3d19ce058343e927f84ca04549ff6d93fdb8b9",
-      "size": 5163,
-      "normalized_sha256": "13f75e67e5659f4c4005815d6f3d19ce058343e927f84ca04549ff6d93fdb8b9"
-    },
-    "app/auradsp_app/design/logo/concept-1-aura-a.svg": {
-      "role": "index",
-      "sha256": "379f0563128dd2026ccc50bb0300163d004e36fb71a8b94a3ab2c1b6b6f53811",
-      "size": 780,
-      "normalized_sha256": "781839b66cc62dab44cca1d04732d299e7b9e4c5bf645568035deec78fdc6133"
-    },
-    "app/auradsp_app/design/logo/concept-2-ripple-source.svg": {
-      "role": "index",
-      "sha256": "824721e425e4566249b474be8ba8a6864967040ad77ef83c9e4f06f1cf390abe",
-      "size": 787,
-      "normalized_sha256": "0b571464120fa92e642a87fe7385d571d4bdaff68a5a0106706b32fda1d32724"
-    },
-    "app/auradsp_app/design/logo/concept-3-aura-cut.svg": {
-      "role": "index",
-      "sha256": "03ebb5779a6e9b7a9924fd15b59f1bba098d290e212b3fb11f3d24ef90dd5a58",
-      "size": 881,
-      "normalized_sha256": "019b8b5341d66e9fc1f1f7b9d0078d821796dc5aa006f7ae1c302877cf294e93"
-    },
-    "app/auradsp_app/design/logo/final.html": {
-      "role": "index",
-      "sha256": "665897f81baa45b87ebd7cc0a4284664c7ee3b209fd38197b70ca474d324eecc",
-      "size": 8310,
-      "normalized_sha256": "38f54ca3b08dc5ce35681e5a5779580e59ffbf41563d300f1daf2b568f2bed94"
+      "sha256": "142b0beba5333166b75d23e3d6fa3b5922afcb04dc8bb9425ed996526356286d",
+      "size": 3507,
+      "normalized_sha256": "142b0beba5333166b75d23e3d6fa3b5922afcb04dc8bb9425ed996526356286d"
     },
     "app/auradsp_app/design/logo/icons/auradsp-app-1024.png": {
       "role": "index",
@@ -1810,17 +1816,17 @@
       "sha256": "95fc72420fc78038c8da54a0f768208d9f886f070eb82115997779763bbeed23",
       "size": 65118
     },
-    "app/auradsp_app/design/logo/preview.html": {
+    "app/auradsp_app/design/logo/typography/auradsp-wordmark-dark.svg": {
       "role": "index",
-      "sha256": "d1b43b18670300c6e222e81a053cb6a4bbdc438551d404a95de09b02361f3e1d",
-      "size": 7413,
-      "normalized_sha256": "ea84f0ce4e9e19f092c2ecefa66a08e53bbbc4364185f87ba4645b8512663187"
+      "sha256": "53093a652d82ed8c75e86eb3cd4b73bf1a273d39df2532ce80409475cfb80390",
+      "size": 4391,
+      "normalized_sha256": "06fb20b6ba3ee22960167b87bd9b56f2ed3bdb3e706f20422c5ad9b883b2de7e"
     },
-    "app/auradsp_app/design/logo/wordmark-test.html": {
+    "app/auradsp_app/design/logo/typography/auradsp-wordmark-light.svg": {
       "role": "index",
-      "sha256": "65b756c694ca5a89b818076170df29101006cf89755009966317737057ac7ece",
-      "size": 27530,
-      "normalized_sha256": "d8a1aca725d71458e82674651510bc8f0d30115088e3b2e8ba7c717581287d9e"
+      "sha256": "8fb24356bfb6d80ed5c4055879b9a539d968225da90650207007a7e036147239",
+      "size": 4391,
+      "normalized_sha256": "870b9276fda5edac3f7403a120e449a038a6262d3d9cd6acf3f8da004f7caafc"
     },
     "app/auradsp_app/design/tokens/aura.tokens.json": {
       "role": "index",

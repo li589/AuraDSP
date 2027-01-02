@@ -1,62 +1,42 @@
-# AuraDSP 品牌标记 v1
+# AuraDSP 品牌标记与 logo 设计
 
-**概念**：声波光环 A —— 字母 A 为骨架，横杠是一条平滑波形，外圈双层光环表示辐射。
-**渐变**：酸绿 `#D4FF3F` → 青 `#64F0DC`（深色主题）；浅色主题使用令牌内的橄榄绿 → 深青。
+> 版本：v2.0 重整（2027-01-02，owner 指令：旧方案统一归档、保留品牌设计思路与字体设计、备选方案入库）
+> 状态：**v2 重设计进行中** —— 旧 v1 视觉资产已统一归档至 `archive-v1/`；品牌设计思路与字体/字标设计保留在本目录；新备选方案在 `candidates-2027-01/`。**各端图标当前仍沿用 v1 资产**，待 v2 定稿后统一替换（含**官网 favicon 与头部标记**，见 §4）。
 
-## 主文件
+## 1. 目录结构
 
-| 文件 | 用途 |
+| 目录 | 内容 | 状态 |
+|---|---|---|
+| `candidates-2027-01/` | 2027-01-02 owner 初筛后的备选：A/B/C/D 四方向概念研究稿（docx）+ 17 件图 | **备选·待筛选** |
+| `typography/` | 字体/字标设计（保留）：字标 SVG（Bricolage Grotesque 700 转曲）、`build_wordmark.py`、字距试验页 | 保留 |
+| `archive-v1/` | v1「声波光环 A」全部视觉资产：mark/lockup/app-icon/tray SVG、`icons/` PNG+ICO、概念稿、预览页与生成脚本 | **已归档（只读）** |
+
+## 2. 品牌设计思路（保留）
+
+- 设计原则（v1 定稿口径，继续有效）：**辨识度不依赖发光、阴影或复杂细节**，先建立可识别的几何轮廓。
+- v2 探索方向（《AuraDSP Logo 四套方案深入探索》）：从旧有「A 字母 + 正弦波 + 双层光环」跳出；避免均衡器柱/音符/耳机等泛音频符号；优先使用信号通道、相位关系、模块路由、冲激响应等专业隐喻；16–24px 清晰轮廓，可转单色/反白/低对比版本。
+- 品牌命名体系（名称为准）：[`docs/00-总览/产品架构总览.md`](../../../../docs/00-总览/产品架构总览.md) §1（唯一真相源）。
+- v1 完整概念与规格原文见 `archive-v1/README.md`（声波光环 A：A 字形骨架 + 波形横杠 + 双层光环；深色渐变 `#D4FF3F → #9BF873 → #64F0DC`）。
+
+## 3. 字体设计（保留）
+
+- 字标：**Bricolage Grotesque 700** 转曲（`typography/auradsp-wordmark-{light,dark}.svg`），不依赖目标机器安装字体；字体本体在 `app/auradsp_app/assets/fonts/BricolageGrotesque.ttf`。
+- 字距与 pair-kern 口径见 `typography/build_wordmark.py` 顶部 `TRACKING` / `PAIR_KERN`。
+- 重建：`python app/auradsp_app/design/logo/typography/build_wordmark.py`（fontTools）。
+
+## 4. 各端图标现状（v1 资产仍在生效，v2 定稿后统一替换）
+
+| 落点 | 当前来源 |
 |---|---|
-| `auradsp-mark.svg` | 主标记，透明底，用于深色背景 |
-| `auradsp-mark-light.svg` | 浅色背景版（olive → teal 渐变，保证对比度） |
-| `auradsp-mark-mono.svg` | 单色版（`currentColor`），用于印刷/单色场景 |
-| `auradsp-wordmark-light.svg` | 字标，浅色字，用于深色背景 |
-| `auradsp-wordmark-dark.svg` | 字标，深色字，用于浅色背景 |
-| `auradsp-lockup-dark.svg` | 横排锁定（深色背景） |
-| `auradsp-lockup-light.svg` | 横排锁定（浅色背景） |
-| `auradsp-app-icon.svg` | App 图标，深色圆角底 |
-| `auradsp-app-icon-small.svg` | 16/20/24px 简化版（去光环、A 放大） |
-| `auradsp-tray.svg` | 托盘图标，渐变，透明底 |
-| `auradsp-tray-dark.svg` | 托盘图标，深色（浅色任务栏） |
-| `auradsp-tray-light.svg` | 托盘图标，浅色（深色任务栏） |
+| Windows exe 图标 | `app/auradsp_app/windows/runner/resources/app_icon.ico`（来自 `archive-v1/icons/auradsp.ico`） |
+| 托盘 | `app/auradsp_app/assets/tray_icon.{ico,png}`、`tray_icon_256.png` |
+| Android 自适应图标 | `res/drawable/ic_launcher_foreground.xml`（自 v1 `auradsp-app-icon.svg` 转换）+ `mipmap-anydpi-v26/ic_launcher(_round).xml` + `values/ic_launcher_background.xml` |
+| 安装器 | `installer/windows/custom_installer/{bootstrapper/resources,wizard/windows/runner/resources}/app_icon.ico` |
+| 官网 | `promo-site/assets/favicon.svg` + `index.html` / `docs.html` 头部 `.brand-mark` 内联 SVG |
 
-字标已从 **Bricolage Grotesque 700** 转为路径（`auradsp-wordmark-*.svg`），不依赖目标机器安装字体。
+> ⚠️ **待统一事项（owner 2027-01-02：网站图标之后一并统一）**：官网现用的标记是**双椭圆交环 + 中心圆点**（2026-12 官网改版引入、不在 v1 设计目录内），与 App 端 v1「声波光环 A」**并存两套**。v2 定稿后须把 App 图标/托盘/安装器/Android 与**官网 favicon + 头部标记**一并替换为同一 v2 标记。
 
-## 图标导出
+## 5. 相关
 
-`icons/` 内包含：
-
-- `auradsp-app-16/20/24/32/40/48/64/128/256/512/1024.png`
-- `auradsp-tray-16 … 256.png`（渐变）
-- `auradsp-tray-dark-16 … 40.png`（浅色任务栏用）
-- `auradsp.ico`：16/20/24/32/40/48/64/128/256（16/20/24 使用简化版）
-- `auradsp-tray.ico`：16/20/24/32/40/48/64
-- `auradsp-lockup-dark.png` / `-light.png`：透明底横排锁定
-
-## 规格
-
-- **构图**：256 单位网格；A 顶点 `(128,52)`，双脚 `(58,198)/(198,198)`，主笔画 23；波形横杠基线 `y=150`、振幅 ±10、笔画 11，两端水平接入两腿内缘；光环 `r=94/104`。
-- **颜色**：深色渐变 `#D4FF3F → #9BF873 → #64F0DC`；图标底 `#0E0F13`；浅色渐变 `#5B7A00 → #2F7D46 → #0E7C6B`。
-- **最小尺寸**：符号 ≥16px；横排锁定 ≥96px 宽。16/20/24px 的 App 图标使用简化版（去光环、A 放大）；托盘图标始终使用去光环版本。
-- **留白**：横排锁定四周留白 ≥ 字标大写高度的 50%。
-
-## 重建
-
-```powershell
-python app\auradsp_app\design\logo\build_assets.py
-```
-
-依赖：Python 3、Pillow、numpy、fontTools；Windows 上安装了 Edge（`C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`）。
-脚本会重新生成全部 SVG、PNG、ICO 与 `final.html` 预览。
-
-## 已接入 App（2026-10-28）
-
-| App 路径 | 来源 |
-|---|---|
-| `app/auradsp_app/windows/runner/resources/app_icon.ico` | `icons/auradsp.ico` |
-| `app/auradsp_app/assets/tray_icon.ico` | `icons/auradsp-tray.ico` |
-
-已执行 `flutter build windows --release --no-tree-shake-icons`，exe 嵌入图标与
-`data/flutter_assets/assets/tray_icon.ico` 均已更新；`dist/AuraDSP-Windows-x64` 已同步。
-
-重新生成资产后，需要再次覆盖这两个文件并重建 App。
+- 设计令牌（颜色单一真相源）：`app/auradsp_app/design/tokens/aura.tokens.json`
+- 归档纪律：[`docs/00-总览/文档真相源规范-2027-01-01.md`](../../../../docs/00-总览/文档真相源规范-2027-01-01.md)（快照不改写）

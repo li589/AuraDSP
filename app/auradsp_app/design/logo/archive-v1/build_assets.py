@@ -2,7 +2,7 @@
 """AuraDSP 定稿资产生成：标记 / 字标 / 横排锁定 / App 图标 / 托盘图标。
 
 用法：python build_assets.py
-输出 SVG、PNG（16–1024）与多尺寸 .ico 到 design/logo 及其 icons/ 子目录。
+归档脚本（2027-01-02）：v1 视觉资产已归档至 design/logo/archive-v1/，输出回本目录及 icons/ 子目录。
 """
 import io
 import os
@@ -17,7 +17,7 @@ from PIL import Image
 import build_wordmark as W
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
-OUT = os.path.join(ROOT, "app", "auradsp_app", "design", "logo"))
+OUT = os.path.join(ROOT, "app", "auradsp_app", "design", "logo", "archive-v1"))
 ICONS = os.path.join(OUT, "icons")
 EDGE = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
 
@@ -232,7 +232,7 @@ def build_preview(app_png="icons/auradsp-app-256.png", tray_png="icons/auradsp-t
 <html lang="zh-CN"><head><meta charset="utf-8">
 <title>AuraDSP · 品牌定稿</title>
 <style>
-  @font-face {{ font-family:'AuraDisplay'; src:url('../../assets/fonts/BricolageGrotesque.ttf'); font-weight:100 900; }}
+  @font-face {{ font-family:'AuraDisplay'; src:url('../../../assets/fonts/BricolageGrotesque.ttf'); font-weight:100 900; }}
   :root {{ --bg:#0b0c10; --tile:#0e0f13; --line:#2a2f3a; --text:#e8eaf0; --dim:#9aa3b2; --lime:#d4ff3f; --cyan:#64f0dc; }}
   * {{ box-sizing:border-box; }}
   body {{ margin:0; padding:44px 40px 64px; background:var(--bg); color:var(--text); font-family:'AuraDisplay','Segoe UI',sans-serif; }}

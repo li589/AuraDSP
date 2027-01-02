@@ -14,7 +14,7 @@ from fontTools.varLib.instancer import instantiateVariableFont
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 SRC = os.path.join(ROOT, "app", "auradsp_app", "assets", "fonts",
                      "BricolageGrotesque.ttf"))
-OUT = os.path.join(ROOT, "app", "auradsp_app", "design", "logo"))
+OUT = os.path.join(ROOT, "app", "auradsp_app", "design", "logo", "typography"))
 
 CAP_PX = 100.0
 # 以下字距均为 font units（upem=1000），渲染时按 cap_px 缩放。
@@ -115,7 +115,7 @@ def write_test_page():
 <html lang="zh-CN"><head><meta charset="utf-8">
 <title>AuraDSP 字标测试</title>
 <style>
-  @font-face {{ font-family:'AuraDisplay'; src:url('../../assets/fonts/BricolageGrotesque.ttf'); font-weight:100 900; }}
+  @font-face {{ font-family:'AuraDisplay'; src:url('../../../assets/fonts/BricolageGrotesque.ttf'); font-weight:100 900; }}
   body {{ margin:0; padding:36px; background:#0b0c10; color:#e8eaf0; font-family:'AuraDisplay','Segoe UI',sans-serif; }}
   h1 {{ font-size:26px; margin:0 0 24px; }}
   .row {{ display:flex; flex-direction:column; gap:16px; }}
